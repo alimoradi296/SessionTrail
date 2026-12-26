@@ -6,6 +6,7 @@ Commands:
   search       Search across all exported sessions
   index        Refresh the local passage search cache
   stats        Show aggregate stats across all sessions
+  dashboard    Write a private local dashboard from an export archive
   distill      Extract structured knowledge from sessions
   link         Find related sessions / build session graph
   to-obsidian  Export distilled sessions as Obsidian notes
@@ -44,6 +45,9 @@ from agent_sessions.analysis.doctor import Doctor, render_doctor
 from agent_sessions.analysis.recall import build_brief, build_here_resume
 from agent_sessions.analysis.linker import build_graph, load_distilled_sessions, query_graph
 from agent_sessions.analysis.obsidian import ObsidianExporter
+from agent_sessions.analysis.dashboard import write_dashboard
+from agent_sessions.metrics import recorded_token, tokens_recorded
+from agent_sessions.sources import codex_group_key
 from agent_sessions.analysis.report import WeeklyReport, week_start
 from agent_sessions.analysis.search import search_archive, render_search
 from agent_sessions.analysis.continuity import (
@@ -164,9 +168,10 @@ def cmd_hook(args: argparse.Namespace) -> None:
         elif agent == "codex":
             if CodexParser.session_id(path) != sid:
                 raise StorageError("Codex transcript_path does not match the session ID.")
-            root = next((p for p in path.parents if p.name == "sessions" and p.parent.name == ".codex"), None)
+            from agent_sessions.sources import codex_sessions_root
+            root = codex_sessions_root(path)
             if root is None:
-                raise StorageError("Codex transcript_path must be under a .codex/sessions directory.")
+                raise StorageError("Codex transcript_path must be under a configured Codex sessions directory.")
             paths = [p for p in root.rglob("*.jsonl") if CodexParser.session_id(p) == sid]
             session = CodexParser.parse_many(paths)
         else:
@@ -214,6 +219,7 @@ def cmd_bulk(args: argparse.Namespace) -> None:
         raise ValueError("--until must be after --since")
     coverage = []
     total = 0
+    exported_codex_ids: set[str] = set()
     for agent_name in agents:
         parser_cls = PARSERS[agent_name]
         if agent_name == "cursor":
@@ -226,7 +232,11 @@ def cmd_bulk(args: argparse.Namespace) -> None:
         groups: dict[str, list[Path]] = {}
         for path in paths:
             try:
-                key = CodexParser.session_id(path) if agent_name == "codex" else str(path)
+                if agent_name == "codex":
+                    sid = CodexParser.session_id(path)
+                    key = codex_group_key(path, sid)
+                else:
+                    key = str(path)
             except (OSError, UnicodeError) as error:
                 coverage.append({"agent": agent_name, "source_path": str(path),
                                  "status": "error", "error_type": type(error).__name__})
@@ -248,7 +258,13 @@ def cmd_bulk(args: argparse.Namespace) -> None:
                 if ((since and session.date_str < since)
                         or (until and session.date_str >= until)):
                     status = "outside_period"
+                if status == "exported" and agent_name == "codex" and session.id in exported_codex_ids:
+                    raise ValueError(
+                        f"Codex session {session.id} appears in more than one configured home"
+                    )
                 if status == "exported":
+                    if agent_name == "codex":
+                        exported_codex_ids.add(session.id)
                     export_session(session, out_dir, dry_run=args.dry_run,
                                    lock_timeout=getattr(args, "lock_timeout", DEFAULT_LOCK_TIMEOUT))
                     total += 1
@@ -321,15 +337,20 @@ def cmd_stats(args: argparse.Namespace) -> None:
         return
 
     by_agent: dict[str, list] = {}
+    total_output = 0
     total_tokens = 0
     total_duration = 0.0
     total_messages = 0
+    missing_tokens = 0
 
     for s in sessions:
         agent = s.get("agent", "unknown")
         by_agent.setdefault(agent, []).append(s)
-        tokens = s.get("tokens", {})
-        total_tokens += tokens.get("total", 0)
+        if tokens_recorded(s):
+            total_output += recorded_token(s, "output")
+            total_tokens += recorded_token(s, "total")
+        else:
+            missing_tokens += 1
         dur = s.get("duration_seconds")
         if dur:
             total_duration += dur
@@ -337,27 +358,38 @@ def cmd_stats(args: argparse.Namespace) -> None:
 
     print(f"Total sessions: {len(sessions)}")
     print(f"Total messages: {total_messages:,}")
+    print(f"Output tokens:  {total_output:,}")
     print(f"Total tokens:   {total_tokens:,}")
+    print(f"No token record: {missing_tokens}")
     hours = total_duration / 3600
     print(f"Total duration: {hours:.1f}h")
     print()
 
     for agent, agent_sessions in sorted(by_agent.items()):
-        agent_tokens = sum(s.get("tokens", {}).get("total", 0) for s in agent_sessions)
+        recorded = [s for s in agent_sessions if tokens_recorded(s)]
+        agent_output = sum(recorded_token(s, "output") for s in recorded)
+        agent_tokens = sum(recorded_token(s, "total") for s in recorded)
         agent_dur = sum(s.get("duration_seconds", 0) or 0 for s in agent_sessions)
-        print(f"  {agent}: {len(agent_sessions)} sessions, {agent_tokens:,} tokens, {agent_dur/3600:.1f}h")
-        if agent == "codex" and agent_sessions:
-            cache = sum(s.get("tokens", {}).get("cache_read", 0) for s in agent_sessions)
+        missing = len(agent_sessions) - len(recorded)
+        token_text = f"{agent_output:,} output" if recorded else "tokens unavailable"
+        if missing and recorded:
+            token_text += f", {missing} without a token record"
+        print(f"  {agent}: {len(agent_sessions)} sessions, {token_text}, {agent_tokens:,} input+output, {agent_dur/3600:.1f}h")
+        if agent == "codex" and recorded:
+            cache = sum(recorded_token(s, "cache_read") for s in recorded)
             if cache:
-                print(f"    Codex cache_read (cumulative per thread, summed): {cache:,}")
+                print(f"    cache_read (cumulative per thread, summed): {cache:,}")
+        compacted = [s.get("compactions") for s in agent_sessions if isinstance(s.get("compactions"), int)]
+        if compacted:
+            print(f"    compactions: {sum(compacted)} across {sum(1 for n in compacted if n)} session(s)")
 
-    if by_agent.get("codex"):
-        print()
-        print(
-            "Codex: each session stores the last total_token_usage snapshot for that thread "
-            "(input+output in tokens.total). stats sums exported threads; it does not add "
-            "per-turn token_count events. Duration is wall time from first to last parsed event."
-        )
+    print()
+    print(
+        "Output tokens are the comparable usage figure. tokens.total is input plus output "
+        "and can be dominated by cache reads. A missing token record is not zero spend. "
+        "Codex stores the last total_token_usage snapshot for each thread and does not sum "
+        "per-turn token_count events. Duration is wall time from first to last parsed event."
+    )
 
 
 def load_sessions_index(directory: Path) -> dict[str, dict]:
@@ -507,6 +539,15 @@ def cmd_to_obsidian(args: argparse.Namespace) -> None:
         count += 1
 
     print(f"\nExported {count} note(s) to {vault / (args.folder or ObsidianExporter.DEFAULT_FOLDER)}")
+
+
+def cmd_dashboard(args: argparse.Namespace) -> None:
+    directory = Path(args.directory).expanduser() if args.directory else Path.home() / ".agent-sessions" / "exports"
+    if args.since and args.until and args.since >= args.until:
+        raise ValueError("--until must be after --since")
+    output = Path(args.output).expanduser() if args.output else directory / "dashboard"
+    html_path = write_dashboard(directory, output, since=args.since, until=args.until)
+    print(f"Dashboard → {html_path}")
 
 
 def cmd_report(args: argparse.Namespace) -> None:
@@ -1035,12 +1076,14 @@ def cmd_install(args: argparse.Namespace) -> None:
     elif agent in ("cursor", "codex"):
         output = Path(args.output) if getattr(args, "output", None) else None
         result = install_hooks(agent, output=output, dry_run=getattr(args, "dry_run", False))
-        action = ("Would update" if result["dry_run"] else "Updated") if result["changed"] else "Already current"
-        print(f"{action}: {result['config_path']}")
-        print(f"Launcher: {result['script_path']}")
-        print(f"Private exports: {result['output']}")
-        for backup in result["backups"]:
-            print(f"Backup: {backup}")
+        installs = result.get("installs") or [result]
+        for item in installs:
+            action = ("Would update" if item["dry_run"] else "Updated") if item["changed"] else "Already current"
+            print(f"{action}: {item['config_path']}")
+            print(f"Launcher: {item['script_path']}")
+            print(f"Private exports: {item['output']}")
+            for backup in item["backups"]:
+                print(f"Backup: {backup}")
         if agent == "codex":
             print("Review changed hooks with /hooks before relying on automatic execution.")
 
@@ -1064,6 +1107,7 @@ def main() -> None:
         "hook": cmd_hook, "export": cmd_export, "bulk": cmd_bulk,
         "search": cmd_search, "index": cmd_index, "stats": cmd_stats, "distill": cmd_distill,
         "link": cmd_link, "to-obsidian": cmd_to_obsidian, "report": cmd_report,
+        "dashboard": cmd_dashboard,
         "reconcile": cmd_reconcile, "handoff": cmd_handoff, "context": cmd_context,
         "family": cmd_family, "doctor": cmd_doctor,
         "install": cmd_install, "restore": cmd_restore,

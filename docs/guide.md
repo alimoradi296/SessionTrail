@@ -154,7 +154,7 @@ Exit code `0` means that inspection found no warnings or errors. Exit code `1` m
 An absent agent directory is informational unless `--agent` explicitly selects that agent.
 An absent hook configuration is informational because manual export remains available.
 
-Hook inspection covers global Claude settings, global Codex hooks, and global Cursor hooks.
+Hook inspection covers global Claude settings, every configured Codex home, and global Cursor hooks.
 Use `--project-dir /path/to/project` to also inspect that project's `.cursor/hooks.json`.
 An exporter reference proves only that configuration text mentions the exporter. Hook execution remains unverified.
 Reports contain local paths and session IDs. Keep these reports outside public repositories.
@@ -268,19 +268,53 @@ Illustrative output, not a benchmark or usage report:
 ```
 Total sessions: 142
 Total messages: 3,847
+Output tokens:  1,204,000
 Total tokens:   12,453,200
+No token record: 13
 Total duration: 47.2h
 
-  claude: 98 sessions, 8,200,000 tokens, 32.1h
-  codex:  31 sessions, 3,100,000 tokens, 11.4h
-  cursor: 13 sessions, 0 tokens, 3.7h
+  claude: 98 sessions, 900,000 output, 8,200,000 input+output, 32.1h
+  codex:  31 sessions, 304,000 output, 3,100,000 input+output, 11.4h
+  cursor: 13 sessions, tokens unavailable, 0 input+output, 3.7h
 ```
 
-Codex numbers come from each thread's **last** `total_token_usage` snapshot in the export (`tokens.total` = input + output).
+Output tokens are the comparable usage figure across agents that recorded them.
+`tokens.total` is input plus output. It can be dominated by cache reads and is not spend.
+A missing token record is counted as unavailable. It is not treated as zero usage.
+Codex numbers come from each thread's **last** `total_token_usage` snapshot in the export.
 The parser does not sum every `token_count` event. Archive totals add those per-thread snapshots across exported sessions.
 Long-lived Codex threads can report very large cumulative input and `cache_read` values from Codex itself.
 `duration_seconds` is wall time from the first parsed event to the last, not active typing time.
-Cursor exports report zero tokens because native JSONL does not include usage.
+Cursor exports have no usage fields. Stats and the dashboard show that as unavailable.
+
+### Extra Codex homes
+
+The default Codex source is `~/.codex`. To include another local Codex home, write a private config outside Git:
+
+```json
+{
+  "codex_homes": [
+    {"path": "~/.codex", "profile": "default"},
+    {"path": "/path/to/another-codex-home", "profile": "secondary"}
+  ]
+}
+```
+
+Save it as `~/.agent-sessions/config.json`, or set `AGENT_SESSIONS_CONFIG` to that file.
+Each listed home contributes its `sessions/` tree and `session_index.jsonl`.
+`profile` is a short label stored on the export. Resume files stay inside one home.
+The same session ID in two homes is an error: the archive is still keyed by session ID.
+After editing the config, run `agent-sessions install codex` so each home gets the hook.
+
+### Local dashboard
+
+```bash
+agent-sessions dashboard -d /path/to/private-exports/ --since 2026-02-01 --until 2026-03-01
+```
+
+`dashboard` reads `sessions.json` only. It writes private `dashboard.html` and `dashboard.json`.
+`--until` is exclusive. Missing tokens and missing compaction counts render as unavailable.
+The file can contain session titles. Keep the output outside Git. This is a local archive view, not a hosted UI.
 
 ## Output Format
 
@@ -314,6 +348,9 @@ One searchable line per session:
 ### sessions.json
 
 Machine-readable index with full metadata, token counts, and durations. Enables programmatic queries like "show me all sessions on branch X between date A and B".
+Rows also store `token_basis`, `profile`, and `compactions` when the parser can determine them.
+`token_basis` is `last_snapshot`, `summed_messages`, `recorded`, or `unavailable`.
+`compactions` is an integer when the source records compaction events, otherwise `null`.
 
 ## Architecture
 

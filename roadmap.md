@@ -14,13 +14,13 @@ Package version: **0.5.0** (`agent_sessions._version`). Semver stays on **0.4.x*
 
 ## Optional (use when needed)
 
-- `family`, `topic`, `resume`, `handoff`, distillation, Obsidian, weekly reports
+- `family`, `topic`, `resume`, `handoff`, distillation, Obsidian, weekly reports, local `dashboard`
 - CLI modularization refactors (behavior unchanged)
 
 ## Out of scope (do not grow the repo)
 
 - Product research notebooks, evaluation probes, benchmark harnesses in-tree
-- Cloud upload, team analytics, trace UIs, policy auditors
+- Cloud upload, team analytics, hosted trace UIs, policy auditors
 - New experimental CLI commands without a stated archive use case
 
 ## Next maintainers

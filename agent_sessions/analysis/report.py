@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Optional
 
 from agent_sessions.analysis.claims import render_claim
+from agent_sessions.metrics import recorded_token, tokens_recorded
 
 
 class WeeklyReport:
@@ -47,7 +48,9 @@ class WeeklyReport:
             lines.append("No sessions found.")
             return "\n".join(lines)
 
-        total_tokens = sum(s.get("tokens", {}).get("total", 0) for s in self.sessions)
+        recorded = [s for s in self.sessions if tokens_recorded(s)]
+        total_output = sum(recorded_token(s, "output") for s in recorded)
+        total_tokens = sum(recorded_token(s, "total") for s in recorded)
         total_duration = sum(s.get("duration_seconds") or 0 for s in self.sessions)
         total_messages = sum(s.get("message_count", 0) for s in self.sessions)
 
@@ -55,7 +58,9 @@ class WeeklyReport:
         lines.append("")
         lines.append(f"- **Sessions:** {len(self.sessions)}")
         lines.append(f"- **Messages:** {total_messages:,}")
-        lines.append(f"- **Tokens:** {total_tokens:,}")
+        lines.append(f"- **Output tokens:** {total_output:,}")
+        lines.append(f"- **Input + output:** {total_tokens:,}")
+        lines.append(f"- **Sessions without a token record:** {len(self.sessions) - len(recorded)}")
         lines.append(f"- **Duration:** {total_duration / 3600:.1f}h")
         estimated = sum(s.get("date_source") == "file_mtime" for s in self.sessions)
         if estimated:
@@ -70,13 +75,17 @@ class WeeklyReport:
 
         lines.append("## By Agent")
         lines.append("")
-        lines.append("| Agent | Sessions | Tokens | Duration |")
-        lines.append("|---|---|---|---|")
+        lines.append("| Agent | Sessions | Output tokens | Input + output | Duration |")
+        lines.append("|---|---|---|---|---|")
         for agent in sorted(by_agent):
             ss = by_agent[agent]
-            tokens = sum(s.get("tokens", {}).get("total", 0) for s in ss)
+            known = [s for s in ss if tokens_recorded(s)]
+            output = sum(recorded_token(s, "output") for s in known)
+            tokens = sum(recorded_token(s, "total") for s in known)
             dur = sum(s.get("duration_seconds") or 0 for s in ss)
-            lines.append(f"| {agent} | {len(ss)} | {tokens:,} | {dur/3600:.1f}h |")
+            output_text = f"{output:,}" if known else "unavailable"
+            total_text = f"{tokens:,}" if known else "unavailable"
+            lines.append(f"| {agent} | {len(ss)} | {output_text} | {total_text} | {dur/3600:.1f}h |")
         lines.append("")
 
         # Top branches

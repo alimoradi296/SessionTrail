@@ -229,6 +229,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_obs.add_argument("--dry-run", action="store_true")
 
     # report
+    p_dashboard = sub.add_parser("dashboard", help="Write a private local dashboard from an export archive")
+    p_dashboard.add_argument("-d", "--directory", help="Directory with sessions.json")
+    p_dashboard.add_argument("-o", "--output", help="Private output directory (default: <archive>/dashboard)")
+    p_dashboard.add_argument("--since", type=iso_date, help="Session date on/after YYYY-MM-DD")
+    p_dashboard.add_argument("--until", type=iso_date, help="Session date before YYYY-MM-DD (exclusive)")
+
     p_report = sub.add_parser("report", help="Generate session report")
     p_report.add_argument("-d", "--directory", help="Exported sessions directory")
     p_report.add_argument("--week", action="store_true", help="Last 7 days only")

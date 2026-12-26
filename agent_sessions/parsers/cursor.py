@@ -152,6 +152,7 @@ class CursorParser:
             messages=messages,
             source_path=str(path),
             source_paths=[str(path)],
+            token_basis="unavailable",
         )
 
 

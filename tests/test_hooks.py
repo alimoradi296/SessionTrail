@@ -130,6 +130,34 @@ class HookTests(unittest.TestCase):
         self.assertEqual(row['message_count'], 2)
         self.assertEqual(len(row['source_paths']), 2)
 
+    def test_codex_install_and_hook_cover_configured_homes(self):
+        extra = self.home / 'homes/extra'
+        extra_path = extra / f'sessions/2026/02/03/rollout-{OTHER}.jsonl'
+        extra_path.parent.mkdir(parents=True)
+        extra_path.write_text('\n'.join(json.dumps(record) for record in [
+            {'type': 'session_meta', 'timestamp': '2026-02-03T10:00:00Z', 'payload': {'id': OTHER}},
+            {'type': 'response_item', 'timestamp': '2026-02-03T10:00:01Z', 'payload': {
+                'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': 'Extra home request.'}]}},
+        ]) + '\n')
+        config_dir = self.home / '.agent-sessions'
+        config_dir.mkdir()
+        (config_dir / 'config.json').write_text(json.dumps({
+            'codex_homes': [
+                {'path': str(self.home / '.codex'), 'profile': 'default'},
+                {'path': str(extra), 'profile': 'extra'},
+            ],
+        }))
+        result = install_hooks('codex', output=self.out)
+        self.assertEqual(len(result['installs']), 2)
+        self.assertTrue((extra / 'hooks.json').is_file())
+        process = self.run_hook(result['installs'][1]['script_path'], {
+            'session_id': OTHER, 'transcript_path': str(extra_path),
+        })
+        self.assertEqual(process.returncode, 0, process.stderr)
+        row = json.loads((self.out / 'sessions.json').read_text())['sessions'][0]
+        self.assertEqual(row['id'], OTHER)
+        self.assertEqual(row['profile'], 'extra')
+
     def test_cursor_migration_preserves_unrelated_entries_and_is_idempotent(self):
         old = './hooks/export-session.sh'
         unrelated = {'command': 'echo preserve-this-hook', 'timeout': 7}

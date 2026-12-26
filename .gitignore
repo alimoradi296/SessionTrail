@@ -18,6 +18,8 @@ context-packs/
 sessions.json
 SESSION_INDEX.md
 coverage.json
+dashboard.html
+dashboard.json
 *.distilled.json
 sessions_graph.json
 agent-sessions-report*.md

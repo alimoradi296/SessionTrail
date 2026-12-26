@@ -44,6 +44,18 @@ class JsonIndexRenderer:
                 "reasoning": session.usage.reasoning_tokens,
                 "total": session.usage.total_tokens,
             },
+            "token_basis": session.token_basis or (
+                "recorded"
+                if (
+                    session.usage.total_tokens
+                    or session.usage.cache_read_tokens
+                    or session.usage.cache_write_tokens
+                    or session.usage.reasoning_tokens
+                )
+                else "unavailable"
+            ),
+            "profile": session.profile or "",
+            "compactions": session.compactions,
             "file": f"{session.id}.md",
         }
 

@@ -217,7 +217,18 @@ def install_hooks(agent: str, output: Path | None = None, dry_run: bool = False)
         raise HookSetupError('This installer supports Codex and Cursor.')
     if os.name != 'posix':
         raise HookSetupError('Hook installation currently requires a POSIX shell environment.')
-    base = Path.home() / f'.{agent}'
+    if agent == 'codex':
+        from agent_sessions.sources import codex_homes
+        results = [_install_hooks_at(agent, home.path, output=output, dry_run=dry_run) for home in codex_homes()]
+        primary = dict(results[0])
+        primary['installs'] = results
+        primary['changed'] = any(item['changed'] for item in results)
+        primary['backups'] = [backup for item in results for backup in item['backups']]
+        return primary
+    return _install_hooks_at(agent, Path.home() / f'.{agent}', output=output, dry_run=dry_run)
+
+
+def _install_hooks_at(agent: str, base: Path, output: Path | None = None, dry_run: bool = False) -> dict:
     config_path = base / 'hooks.json'
     script = base / 'hooks/agent-sessions-export.py'
     output = (output or (Path.home() / '.agent-sessions/exports')).expanduser().resolve()

@@ -13,6 +13,12 @@ agent-sessions --version
 
 agent-sessions install cursor -o ~/.agent-sessions/exports
 agent-sessions install codex  -o ~/.agent-sessions/exports
+```
+
+`install codex` writes the hook into `~/.codex` and into every home listed in the private source config.
+See [guide.md](guide.md#extra-codex-homes).
+
+```bash
 agent-sessions install claude -o ~/.agent-sessions/exports
 ```
 

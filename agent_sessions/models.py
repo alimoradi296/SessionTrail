@@ -82,6 +82,9 @@ class Session:
     model_provider: str = ""
     project_slug: str = ""
     observed_at: Optional[datetime] = None
+    profile: str = ""
+    compactions: Optional[int] = None
+    token_basis: str = ""
 
     @property
     def tool_record_counts(self) -> dict[str, int]:
