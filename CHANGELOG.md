@@ -13,6 +13,9 @@ All notable releases of **agent-sessions** (formerly claude-session-exporter).
 ### Changed
 
 - `stats` and `report` lead with output tokens and treat a missing token record as unavailable, not zero spend.
+- Codex exports refuse to replace an archived session from a different home.
+- Dashboard HTML and JSON use owner-only file modes.
+- Installed Codex launchers keep the source config path used at install time.
 
 ## [0.5.0] - 2026-12-01
 

@@ -8,6 +8,7 @@ from html import escape
 from pathlib import Path
 
 from agent_sessions.metrics import recorded_token, tokens_recorded
+from agent_sessions.storage import atomic_write_many
 
 
 def project_label(session: dict) -> str:
@@ -266,6 +267,8 @@ def write_dashboard(directory: Path, output: Path, since: str | None = None, unt
     summary = build_dashboard(sessions)
     output.mkdir(parents=True, exist_ok=True)
     html_path = output / "dashboard.html"
-    html_path.write_text(render_dashboard(summary, since=since, until=until), encoding="utf-8")
-    (output / "dashboard.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    atomic_write_many({
+        html_path: render_dashboard(summary, since=since, until=until),
+        output / "dashboard.json": json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+    })
     return html_path

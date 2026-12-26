@@ -116,3 +116,14 @@ def codex_group_key(path: Path, session_id: str) -> tuple[str, str]:
     home = codex_home_for(path)
     home_id = str(home.path.resolve()) if home else str(path.parent.resolve())
     return (home_id, session_id)
+
+
+def codex_home_id(paths: list[str]) -> str | None:
+    """Return the configured home for the first path that belongs to one."""
+    for raw in paths:
+        if not raw:
+            continue
+        home = codex_home_for(Path(raw))
+        if home is not None:
+            return str(home.path.resolve())
+    return None

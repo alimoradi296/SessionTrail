@@ -1,6 +1,7 @@
 """Local dashboard reads archive fields only."""
 
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -78,6 +79,16 @@ class DashboardTests(unittest.TestCase):
             since='2026-02-01', until='2026-03-01',
         ))
         self.assertTrue((output / 'dashboard.html').is_file())
+
+    @unittest.skipUnless(os.name == 'posix', 'POSIX file modes')
+    def test_dashboard_outputs_are_owner_only(self):
+        output = Path(self.tmp.name) / 'private-dashboard'
+        previous = os.umask(0o022)
+        self.addCleanup(os.umask, previous)
+        write_dashboard(self.archive, output)
+        for name in ('dashboard.html', 'dashboard.json'):
+            mode = (output / name).stat().st_mode & 0o777
+            self.assertEqual(mode, 0o600, name)
 
 
 if __name__ == '__main__':

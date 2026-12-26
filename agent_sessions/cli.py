@@ -47,7 +47,7 @@ from agent_sessions.analysis.linker import build_graph, load_distilled_sessions,
 from agent_sessions.analysis.obsidian import ObsidianExporter
 from agent_sessions.analysis.dashboard import write_dashboard
 from agent_sessions.metrics import recorded_token, tokens_recorded
-from agent_sessions.sources import codex_group_key
+from agent_sessions.sources import codex_group_key, codex_home_id
 from agent_sessions.analysis.report import WeeklyReport, week_start
 from agent_sessions.analysis.search import search_archive, render_search
 from agent_sessions.analysis.continuity import (
@@ -122,11 +122,27 @@ def export_session(session: Session, out_dir: Path, dry_run: bool = False,
         # replacing any destination. JSON is the last commit marker.
         json_path = out_dir / "sessions.json"
         md_index_path = out_dir / "SESSION_INDEX.md"
+        _reject_codex_home_collision(session, json_path)
         json_text = JsonIndexRenderer.render_update(session, json_path)
         index_text = IndexRenderer.render_update(session, md_index_path)
         atomic_write_many({md_path: MarkdownRenderer.render(session),
                            md_index_path: index_text, json_path: json_text})
     print(f"Exported → {md_path}")
+
+
+def _reject_codex_home_collision(session: Session, json_path: Path) -> None:
+    """Keep one archived Codex session ID tied to the home that first wrote it."""
+    if session.agent.value != "codex" or not json_path.exists():
+        return
+    previous = JsonIndexRenderer.read_entries(json_path).get(session.id)
+    if not previous or previous.get("agent") != "codex":
+        return
+    incoming_home = codex_home_id(session.source_paths or ([session.source_path] if session.source_path else []))
+    previous_home = codex_home_id(list(previous.get("source_paths") or []))
+    if incoming_home and previous_home and incoming_home != previous_home:
+        raise StorageError(
+            f"Codex session {session.id} is already archived from another home"
+        )
 
 
 def load_source_session(agent: str, session_id: str) -> Optional[Session]:

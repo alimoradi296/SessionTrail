@@ -304,7 +304,9 @@ Save it as `~/.agent-sessions/config.json`, or set `AGENT_SESSIONS_CONFIG` to th
 Each listed home contributes its `sessions/` tree and `session_index.jsonl`.
 `profile` is a short label stored on the export. Resume files stay inside one home.
 The same session ID in two homes is an error: the archive is still keyed by session ID.
+Exports, including Stop hooks, refuse to replace an archived Codex session from a different home.
 After editing the config, run `agent-sessions install codex` so each home gets the hook.
+The Codex launcher stores the resolved config path used at install time, so the hook still finds those homes when `AGENT_SESSIONS_CONFIG` is unset.
 
 ### Local dashboard
 

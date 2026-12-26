@@ -23,15 +23,21 @@ class HookSetupError(StorageError):
 
 def launcher_text(agent: str, output: Path) -> str:
     arguments = ['agent-sessions', 'hook', '--agent', agent, '--output', str(output)]
-    return (
+    lines = [
         '# Managed by agent-sessions. Requires agent_sessions importable from this Python '
-        '(pip install -e ., pipx, or same interpreter as install).\n'
-        'import sys\n'
-        'from agent_sessions.cli import main\n'
-        'if __name__ == "__main__":\n'
-        f'    sys.argv = {arguments!r} + sys.argv[1:]\n'
-        '    main()\n'
-    )
+        '(pip install -e ., pipx, or same interpreter as install).\n',
+        'import os\n',
+        'import sys\n',
+        'from agent_sessions.cli import main\n',
+        'if __name__ == "__main__":\n',
+    ]
+    if agent == 'codex':
+        from agent_sessions.sources import config_path
+        config = str(config_path().expanduser().resolve())
+        lines.append(f'    os.environ["AGENT_SESSIONS_CONFIG"] = {config!r}\n')
+    lines.append(f'    sys.argv = {arguments!r} + sys.argv[1:]\n')
+    lines.append('    main()\n')
+    return ''.join(lines)
 
 
 def _managed(command: str, agent: str, base: Path) -> bool:
