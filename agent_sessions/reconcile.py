@@ -8,6 +8,7 @@ import json
 
 from agent_sessions.parsers import PARSERS
 from agent_sessions.parsers.codex import CodexParser
+from agent_sessions.sources import codex_home_conflict
 from agent_sessions.parsers.cursor import CursorParser
 from agent_sessions.renderers.index import IndexRenderer
 from agent_sessions.renderers.json_index import JsonIndexRenderer
@@ -106,8 +107,6 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
                     if agent == 'codex' and session.id in seen_ids:
                         row.update(status='error', error_type='SessionIdCollision')
                         continue
-                    if agent == 'codex':
-                        seen_ids.add(session.id)
                 except (*SOURCE_ERRORS, StorageError) as error:
                     row.update(status='error', error_type=type(error).__name__)
                     continue
@@ -115,6 +114,11 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
                 if old and old['agent'] != agent:
                     row.update(status='error', error_type='SessionIdCollision')
                     continue
+                if agent == 'codex' and codex_home_conflict(row['source_paths'], old):
+                    row.update(status='error', error_type='SessionIdCollision')
+                    continue
+                if agent == 'codex':
+                    seen_ids.add(session.id)
                 transcript = directory / f'{sid}.md'
                 text = MarkdownRenderer.render(session)
                 expected = JsonIndexRenderer.session_to_dict(session)

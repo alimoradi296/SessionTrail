@@ -47,7 +47,7 @@ from agent_sessions.analysis.linker import build_graph, load_distilled_sessions,
 from agent_sessions.analysis.obsidian import ObsidianExporter
 from agent_sessions.analysis.dashboard import write_dashboard
 from agent_sessions.metrics import recorded_token, tokens_recorded
-from agent_sessions.sources import codex_group_key, codex_home_id
+from agent_sessions.sources import codex_group_key, codex_home_conflict
 from agent_sessions.analysis.report import WeeklyReport, week_start
 from agent_sessions.analysis.search import search_archive, render_search
 from agent_sessions.analysis.continuity import (
@@ -137,9 +137,8 @@ def _reject_codex_home_collision(session: Session, json_path: Path) -> None:
     previous = JsonIndexRenderer.read_entries(json_path).get(session.id)
     if not previous or previous.get("agent") != "codex":
         return
-    incoming_home = codex_home_id(session.source_paths or ([session.source_path] if session.source_path else []))
-    previous_home = codex_home_id(list(previous.get("source_paths") or []))
-    if incoming_home and previous_home and incoming_home != previous_home:
+    incoming_paths = session.source_paths or ([session.source_path] if session.source_path else [])
+    if codex_home_conflict(incoming_paths, previous):
         raise StorageError(
             f"Codex session {session.id} is already archived from another home"
         )

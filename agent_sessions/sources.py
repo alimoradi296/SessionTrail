@@ -119,11 +119,33 @@ def codex_group_key(path: Path, session_id: str) -> tuple[str, str]:
 
 
 def codex_home_id(paths: list[str]) -> str | None:
-    """Return the configured home for the first path that belongs to one."""
+    """Return a stable home identity for archived Codex source paths.
+
+    The identity comes from the path itself, not the current config. Removing a
+    home from the config must not make an archived session look unowned.
+    """
     for raw in paths:
         if not raw:
             continue
-        home = codex_home_for(Path(raw))
+        path = Path(raw).expanduser()
+        try:
+            resolved = path.resolve()
+        except OSError:
+            resolved = path
+        for parent in resolved.parents:
+            if parent.name == "sessions":
+                return str(parent.parent)
+        home = codex_home_for(path)
         if home is not None:
             return str(home.path.resolve())
     return None
+
+
+def codex_home_conflict(incoming_paths: list[str], previous: dict | None) -> bool:
+    """True when an archived Codex session belongs to a different home."""
+    if not previous or previous.get("agent") != "codex":
+        return False
+    incoming = codex_home_id(incoming_paths)
+    stored = previous.get("source_home")
+    previous_home = stored if isinstance(stored, str) and stored else codex_home_id(list(previous.get("source_paths") or []))
+    return bool(incoming and previous_home and incoming != previous_home)

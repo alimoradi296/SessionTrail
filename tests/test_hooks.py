@@ -187,6 +187,43 @@ class HookTests(unittest.TestCase):
         row = json.loads((self.out / 'sessions.json').read_text())['sessions'][0]
         self.assertEqual(row['profile'], 'default')
 
+    def test_codex_hook_keeps_archived_home_after_config_removes_it(self):
+        first = self.transcript('codex', SID)
+        extra = self.home / 'homes/extra'
+        extra_path = extra / f'sessions/2026/02/03/rollout-{SID}.jsonl'
+        extra_path.parent.mkdir(parents=True)
+        extra_path.write_text(first.read_text().replace('Synthetic example request.', 'Archived extra-home request.'))
+        config_path = self.home / '.agent-sessions' / 'config.json'
+        config_path.parent.mkdir()
+        config_path.write_text(json.dumps({
+            'codex_homes': [
+                {'path': str(self.home / '.codex'), 'profile': 'default'},
+                {'path': str(extra), 'profile': 'extra'},
+            ],
+        }))
+        result = install_hooks('codex', output=self.out)
+        archived = self.run_hook(result['installs'][1]['script_path'], {
+            'session_id': SID, 'transcript_path': str(extra_path),
+        })
+        self.assertEqual(archived.returncode, 0, archived.stderr)
+        index_path = self.out / 'sessions.json'
+        payload = json.loads(index_path.read_text())
+        for row in payload['sessions']:
+            row.pop('source_home', None)
+        index_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + '\n')
+        before_md = (self.out / f'{SID}.md').read_text()
+        before_json = index_path.read_text()
+        config_path.write_text(json.dumps({
+            'codex_homes': [{'path': str(self.home / '.codex'), 'profile': 'default'}],
+        }))
+        replacement = self.run_hook(result['installs'][0]['script_path'], {
+            'session_id': SID, 'transcript_path': str(first),
+        })
+        self.assertNotEqual(replacement.returncode, 0)
+        self.assertIn('already archived from another home', replacement.stderr)
+        self.assertEqual((self.out / f'{SID}.md').read_text(), before_md)
+        self.assertEqual(index_path.read_text(), before_json)
+
     def test_codex_launcher_keeps_custom_config_without_environment(self):
         extra = self.home / 'homes/extra'
         extra_path = extra / f'sessions/2026/02/03/rollout-{OTHER}.jsonl'
