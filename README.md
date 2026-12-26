@@ -29,7 +29,7 @@ This is a **solo-developer utility**, not a hosted product. Transcripts stay on 
 | **Recall** | `brief`, `resume --here`, `search`, `index`, `stats` | Daily summary and per-project context without session IDs |
 | **Continuation** | `family`, `topic`, `resume`, `handoff` | Fork/spawn digests and cited handoffs (optional) |
 | **Recovery** | `restore` | Rebuild captured file bodies from tool evidence (optional) |
-| **Extras** | `distill`, `link`, `report`, `to-obsidian`, `context` | Local knowledge extraction; no cloud |
+| **Extras** | `dashboard`, `distill`, `link`, `report`, `to-obsidian`, `context` | Local archive views and extraction; no cloud |
 
 Full command reference: **[docs/guide.md](docs/guide.md)**.
 
@@ -74,7 +74,7 @@ agent-sessions family synthetic-family-child -d /tmp/as-family-demo/exports
 | Agent | Source | Hook | Tokens in export |
 |--------|--------|------|------------------|
 | Claude Code | `~/.claude/projects/<slug>/*.jsonl` | Stop | Yes |
-| Codex | `~/.codex/sessions/…/*.jsonl` | Stop | Yes |
+| Codex | `~/.codex/sessions/…/*.jsonl` (extra homes via private config) | Stop | Yes, when the source recorded usage |
 | Cursor | `~/.cursor/projects/…/agent-transcripts/` | `hooks.json` | No (format limitation) |
 
 ## Architecture

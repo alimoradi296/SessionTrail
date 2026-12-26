@@ -17,6 +17,7 @@ from typing import Optional
 from agent_sessions.parsers.records import read_records
 
 from agent_sessions.models import Agent, Message, Session, TokenUsage, ToolCall, ToolResult
+from agent_sessions.sources import codex_group_key, codex_home_for, codex_homes
 
 
 class CodexParser:
@@ -24,7 +25,7 @@ class CodexParser:
 
     @classmethod
     def find_sessions_dir(cls) -> Path:
-        return Path.home() / ".codex" / "sessions"
+        return codex_homes()[0].sessions_dir
 
     @classmethod
     def session_id(cls, path: Path) -> str:
@@ -53,7 +54,13 @@ class CodexParser:
     def find_session_files(cls, session_id: str) -> list[Path]:
         # Metadata is authoritative: matching a child suffix must not select
         # another session. Read metadata even if a filename lacks the ID.
-        return [p for p in cls.list_sessions() if cls.session_id(p) == session_id]
+        matches = [p for p in cls.list_sessions() if cls.session_id(p) == session_id]
+        homes = {codex_group_key(path, session_id)[0] for path in matches}
+        if len(homes) > 1:
+            raise ValueError(
+                f"Codex session {session_id} appears in more than one configured home"
+            )
+        return matches
 
     @classmethod
     def find_session_file(cls, session_id: str) -> Optional[Path]:
@@ -62,14 +69,20 @@ class CodexParser:
 
     @classmethod
     def list_sessions(cls) -> list[Path]:
-        base = cls.find_sessions_dir()
-        return sorted(base.rglob("*.jsonl")) if base.exists() else []
+        paths: list[Path] = []
+        for home in codex_homes():
+            base = home.sessions_dir
+            if base.exists():
+                paths.extend(base.rglob("*.jsonl"))
+        return sorted(paths)
 
     @classmethod
     def _load_thread_names(cls) -> dict[str, str]:
-        path = Path.home() / ".codex" / "session_index.jsonl"
         names: dict[str, str] = {}
-        if path.exists():
+        for home in codex_homes():
+            path = home.path / "session_index.jsonl"
+            if not path.exists():
+                continue
             for line in path.read_text(encoding="utf-8").splitlines():
                 try:
                     row = json.loads(line)
@@ -120,6 +133,9 @@ class CodexParser:
         branch = "unknown"
         times: list[datetime] = []
         usage = TokenUsage()
+        saw_tokens = False
+        compact_windows: set[str] = set()
+        compact_events = 0
         turn = 0
         parent_id = None
         for event, path, line_number in events:
@@ -132,6 +148,10 @@ class CodexParser:
                 event_ts = _parse_ts(payload.get(field))
                 if event_ts:
                     times.append(event_ts)
+            if kind == "compacted":
+                compact_events += 1
+                window = payload.get("window_id") if isinstance(payload, dict) else None
+                compact_windows.add(str(window) if window else f"{path.name}:{line_number}")
             if kind == "session_meta":
                 if str(payload.get("id") or payload.get("session_id") or "") == sid:
                     parent_id = payload.get("parent_thread_id") or parent_id
@@ -173,6 +193,7 @@ class CodexParser:
                     total = ((payload.get("info") or {}).get("total_token_usage") or {})
                     if total:
                         usage = _usage(total)
+                        saw_tokens = True
             elif kind == "response_item":
                 item_type = payload.get("type")
                 role = payload.get("role", "")
@@ -216,6 +237,7 @@ class CodexParser:
         messages.sort(key=lambda msg: msg.timestamp or floor)
         if not messages:
             return None
+        home = codex_home_for(sorted(paths)[0])
         return Session(
             id=sid, agent=Agent.CODEX,
             title=cls._load_thread_names().get(sid, "Codex Session"),
@@ -226,6 +248,9 @@ class CodexParser:
             messages=messages, usage=usage,
             source_path=str(sorted(paths)[0]),
             source_paths=[str(p) for p in sorted(set(paths))],
+            profile=home.profile if home else "",
+            compactions=len(compact_windows) if compact_windows else compact_events,
+            token_basis="last_snapshot" if saw_tokens else "unavailable",
         )
 
 

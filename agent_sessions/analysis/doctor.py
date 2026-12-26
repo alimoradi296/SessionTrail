@@ -11,6 +11,7 @@ from pathlib import Path
 from agent_sessions.parsers import PARSERS
 from agent_sessions.parsers.codex import CodexParser
 from agent_sessions.parsers.cursor import CursorParser
+from agent_sessions.sources import codex_group_key, codex_homes
 
 READ_ERRORS = (OSError, UnicodeError)
 UNREADABLE = object()
@@ -152,23 +153,38 @@ class Doctor:
 
     def check_sources(self, agent: str, by_key: dict) -> None:
         parser = PARSERS[agent]
-        base = parser.find_sessions_dir()
+        if agent == 'codex':
+            bases = [home.sessions_dir for home in codex_homes()]
+            base = bases[0]
+            present = any(item.is_dir() for item in bases)
+        else:
+            base = parser.find_sessions_dir()
+            present = base.is_dir()
         try:
-            if not base.is_dir():
+            if not present:
                 self.add('warning' if self.explicit_agents else 'info', 'source_directory_missing',
                          'Source directory is absent. This agent can be uninstalled.', agent=agent, path=str(base))
                 return
+            if agent == 'codex':
+                for item in bases:
+                    if not item.is_dir():
+                        self.add('warning' if self.explicit_agents else 'info', 'source_directory_missing',
+                                 'Configured Codex home has no sessions directory.', agent=agent, path=str(item))
             paths = parser.list_sessions()
         except READ_ERRORS as error:
             self.add('error', 'source_discovery_failed', 'Cannot list source transcripts.',
                      agent=agent, path=str(base), error_type=type(error).__name__)
             return
         self.counts['source_files'] += len(paths)
-        groups: dict[str, list[Path]] = {}
+        groups: dict[object, list[Path]] = {}
         for path in paths:
             try:
-                sid = CodexParser.session_id(path) if agent == 'codex' else path.stem
-                groups.setdefault(sid, []).append(path)
+                if agent == 'codex':
+                    sid = CodexParser.session_id(path)
+                    key = codex_group_key(path, sid)
+                else:
+                    key = path.stem
+                groups.setdefault(key, []).append(path)
             except READ_ERRORS as error:
                 self.add('error', 'source_unreadable', 'Cannot read source metadata.',
                          agent=agent, path=str(path), error_type=type(error).__name__)
@@ -192,6 +208,10 @@ class Doctor:
                     self.counts['sources_without_messages'] += len(group)
                     continue
                 self.counts['source_sessions'] += 1
+                if session.id in found:
+                    self.add('error', 'duplicate_source_session_id',
+                             'The same session ID appears in more than one source home.',
+                             agent=agent, session_id=session.id)
                 found.add(session.id)
                 if not self.index_readable:
                     continue
@@ -219,7 +239,7 @@ class Doctor:
     def check_hooks(self, agent: str) -> None:
         locations = {
             'claude': [Path.home() / '.claude/settings.json'],
-            'codex': [Path.home() / '.codex/hooks.json'],
+            'codex': [home.path / 'hooks.json' for home in codex_homes()],
             'cursor': [Path.home() / '.cursor/hooks.json'],
         }
         if self.project_dir is not None:

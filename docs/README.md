@@ -20,6 +20,7 @@ Operator guides for **agent-sessions**.
 ## Advanced
 
 - [extraction.md](extraction.md) — `distill` claim types  
+- [IMPROVEMENTS.md](IMPROVEMENTS.md) — ranked follow-ups for the public archive tool  
 - [captured-file-restoration.md](captured-file-restoration.md) — `restore`  
 - [reconciliation.md](reconciliation.md) — optional reconcile schedule  
 - [source-origin-hints.md](source-origin-hints.md) — parser/source metadata  

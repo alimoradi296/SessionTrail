@@ -27,6 +27,8 @@ FORBIDDEN_NAME_PATTERNS = (
     re.compile(r"doctor-report"),
     re.compile(r"reconcile-report"),
     re.compile(r"agent-sessions-report"),
+    re.compile(r"(^|/)dashboard\.html$"),
+    re.compile(r"(^|/)dashboard\.json$"),
 )
 
 # Absolute home-export style paths accidentally pasted into tracked text.

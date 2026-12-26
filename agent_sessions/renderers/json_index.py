@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 from agent_sessions.models import Agent, Session
+from agent_sessions.sources import codex_home_id
 from agent_sessions.storage import StorageError, InvalidIndexError, directory_lock, atomic_write_text, validate_session_id
 
 
@@ -44,6 +45,22 @@ class JsonIndexRenderer:
                 "reasoning": session.usage.reasoning_tokens,
                 "total": session.usage.total_tokens,
             },
+            "token_basis": session.token_basis or (
+                "recorded"
+                if (
+                    session.usage.total_tokens
+                    or session.usage.cache_read_tokens
+                    or session.usage.cache_write_tokens
+                    or session.usage.reasoning_tokens
+                )
+                else "unavailable"
+            ),
+            "profile": session.profile or "",
+            "source_home": (
+                codex_home_id(session.source_paths or ([session.source_path] if session.source_path else [])) or ""
+                if session.agent.value == "codex" else ""
+            ),
+            "compactions": session.compactions,
             "file": f"{session.id}.md",
         }
 

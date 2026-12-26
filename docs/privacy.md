@@ -7,6 +7,8 @@
 - Native Claude Code, Codex, and Cursor session stores
 - Hook configuration, generated launchers, and backups under your home directory
 - Default exports under `~/.agent-sessions/exports/`
+- Private source config at `~/.agent-sessions/config.json`
+- Generated `dashboard.html` and `dashboard.json`
 - Private workspaces, topics, requirements packs, handoff bundles, and doctor reports
 - Any file that quotes real conversation text, code, credentials, or absolute home paths
 

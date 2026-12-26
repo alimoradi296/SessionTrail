@@ -145,6 +145,16 @@ class ClaudeParser:
             messages=messages,
             usage=total_usage,
             source_path=str(path),
+            token_basis=(
+                "summed_messages"
+                if (
+                    total_usage.total_tokens
+                    or total_usage.cache_read_tokens
+                    or total_usage.cache_write_tokens
+                    or total_usage.reasoning_tokens
+                )
+                else "unavailable"
+            ),
         )
 
 

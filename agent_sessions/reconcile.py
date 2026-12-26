@@ -8,6 +8,7 @@ import json
 
 from agent_sessions.parsers import PARSERS
 from agent_sessions.parsers.codex import CodexParser
+from agent_sessions.sources import codex_home_conflict
 from agent_sessions.parsers.cursor import CursorParser
 from agent_sessions.renderers.index import IndexRenderer
 from agent_sessions.renderers.json_index import JsonIndexRenderer
@@ -45,8 +46,13 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
         for agent in selected:
             parser = PARSERS[agent]
             try:
-                base = parser.find_sessions_dir()
-                present = base.is_dir()
+                if agent == "codex":
+                    from agent_sessions.sources import codex_homes
+                    present = any(home.sessions_dir.is_dir() for home in codex_homes())
+                    base = parser.find_sessions_dir()
+                else:
+                    base = parser.find_sessions_dir()
+                    present = base.is_dir()
                 paths = parser.list_sessions() if present else []
                 report['discovery'].append(dict(agent=agent, status='scanned' if present else 'absent',
                                                 source_files=len(paths)))
@@ -55,16 +61,23 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
             except SOURCE_ERRORS as error:
                 report['discovery'].append(dict(agent=agent, status='error', error_type=type(error).__name__))
                 continue
-            groups: dict[str, list[Path]] = {}
+            groups: dict[object, list[Path]] = {}
             for path in paths:
                 try:
                     sid = CodexParser.session_id(path) if agent == 'codex' else path.stem
                     validate_session_id(sid)
-                    groups.setdefault(sid, []).append(path)
+                    if agent == 'codex':
+                        from agent_sessions.sources import codex_group_key
+                        key = codex_group_key(path, sid)
+                    else:
+                        key = sid
+                    groups.setdefault(key, []).append(path)
                 except (*SOURCE_ERRORS, StorageError) as error:
                     report['sources'].append(dict(agent=agent, source_paths=[str(path)], status='error',
                                                    error_type=type(error).__name__))
-            for sid, group in groups.items():
+            seen_ids: set[str] = set()
+            for key, group in groups.items():
+                sid = key[1] if agent == 'codex' else key
                 row = dict(agent=agent, session_id=sid, source_paths=[str(p) for p in group])
                 report['sources'].append(row)
                 try:
@@ -91,6 +104,9 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
                     validate_session_id(session.id)
                     if session.id != sid:
                         raise ValueError('Parsed session ID differs from discovery')
+                    if agent == 'codex' and session.id in seen_ids:
+                        row.update(status='error', error_type='SessionIdCollision')
+                        continue
                 except (*SOURCE_ERRORS, StorageError) as error:
                     row.update(status='error', error_type=type(error).__name__)
                     continue
@@ -98,6 +114,11 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
                 if old and old['agent'] != agent:
                     row.update(status='error', error_type='SessionIdCollision')
                     continue
+                if agent == 'codex' and codex_home_conflict(row['source_paths'], old):
+                    row.update(status='error', error_type='SessionIdCollision')
+                    continue
+                if agent == 'codex':
+                    seen_ids.add(session.id)
                 transcript = directory / f'{sid}.md'
                 text = MarkdownRenderer.render(session)
                 expected = JsonIndexRenderer.session_to_dict(session)

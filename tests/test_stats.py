@@ -7,7 +7,6 @@ import tempfile
 import unittest
 from argparse import Namespace
 from pathlib import Path
-from unittest.mock import patch
 
 from agent_sessions.cli import cmd_stats
 
@@ -29,25 +28,35 @@ class StatsTests(unittest.TestCase):
                 agent='codex',
                 message_count=2,
                 duration_seconds=3600,
+                token_basis='last_snapshot',
                 tokens=dict(input=100, output=50, cache_read=80, total=150),
             ),
         ])
         with contextlib.redirect_stdout(io.StringIO()) as output:
             cmd_stats(Namespace(directory=str(self.out)))
         text = output.getvalue()
+        self.assertIn('Output tokens:  50', text)
         self.assertIn('Total tokens:   150', text)
+        self.assertIn('No token record: 0', text)
         self.assertIn('cache_read', text)
         self.assertIn('total_token_usage', text)
 
-    def test_totals_sum_sessions_without_double_counting_turns(self):
+    def test_missing_tokens_are_unavailable_not_zero_spend(self):
         self.write_index([
-            dict(id='a', agent='codex', message_count=1, tokens=dict(total=100)),
-            dict(id='b', agent='cursor', message_count=1, tokens=dict(total=0)),
+            dict(id='a', agent='codex', message_count=1, token_basis='last_snapshot',
+                 tokens=dict(output=40, total=100)),
+            dict(id='b', agent='cursor', message_count=1, token_basis='unavailable',
+                 tokens=dict(total=0)),
         ])
         with contextlib.redirect_stdout(io.StringIO()) as output:
             cmd_stats(Namespace(directory=str(self.out)))
-        self.assertIn('Total sessions: 2', output.getvalue())
-        self.assertIn('Total tokens:   100', output.getvalue())
+        text = output.getvalue()
+        self.assertIn('Total sessions: 2', text)
+        self.assertIn('Output tokens:  40', text)
+        self.assertIn('Total tokens:   100', text)
+        self.assertIn('No token record: 1', text)
+        self.assertIn('cursor: 1 sessions, tokens unavailable', text)
+        self.assertNotIn('cursor: 1 sessions, 0 tokens', text)
 
 
 if __name__ == '__main__':

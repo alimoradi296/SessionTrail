@@ -7,6 +7,7 @@ These read **private exports** and use heuristics. They do not upload data. Beha
 | `distill` | Candidate claims from transcripts |
 | `link` | Session graph from distilled files |
 | `to-obsidian` | Obsidian notes from distilled files |
+| `dashboard` | Local HTML/JSON view of an export archive |
 | `report` | Weekly markdown summary |
 | `context` | Local excerpt pack for a query |
 | `init` / `topic` / `resume` | Saved topic workspace |

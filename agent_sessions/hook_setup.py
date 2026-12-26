@@ -23,15 +23,21 @@ class HookSetupError(StorageError):
 
 def launcher_text(agent: str, output: Path) -> str:
     arguments = ['agent-sessions', 'hook', '--agent', agent, '--output', str(output)]
-    return (
+    lines = [
         '# Managed by agent-sessions. Requires agent_sessions importable from this Python '
-        '(pip install -e ., pipx, or same interpreter as install).\n'
-        'import sys\n'
-        'from agent_sessions.cli import main\n'
-        'if __name__ == "__main__":\n'
-        f'    sys.argv = {arguments!r} + sys.argv[1:]\n'
-        '    main()\n'
-    )
+        '(pip install -e ., pipx, or same interpreter as install).\n',
+        'import os\n',
+        'import sys\n',
+        'from agent_sessions.cli import main\n',
+        'if __name__ == "__main__":\n',
+    ]
+    if agent == 'codex':
+        from agent_sessions.sources import config_path
+        config = str(config_path().expanduser().resolve())
+        lines.append(f'    os.environ["AGENT_SESSIONS_CONFIG"] = {config!r}\n')
+    lines.append(f'    sys.argv = {arguments!r} + sys.argv[1:]\n')
+    lines.append('    main()\n')
+    return ''.join(lines)
 
 
 def _managed(command: str, agent: str, base: Path) -> bool:
@@ -217,7 +223,18 @@ def install_hooks(agent: str, output: Path | None = None, dry_run: bool = False)
         raise HookSetupError('This installer supports Codex and Cursor.')
     if os.name != 'posix':
         raise HookSetupError('Hook installation currently requires a POSIX shell environment.')
-    base = Path.home() / f'.{agent}'
+    if agent == 'codex':
+        from agent_sessions.sources import codex_homes
+        results = [_install_hooks_at(agent, home.path, output=output, dry_run=dry_run) for home in codex_homes()]
+        primary = dict(results[0])
+        primary['installs'] = results
+        primary['changed'] = any(item['changed'] for item in results)
+        primary['backups'] = [backup for item in results for backup in item['backups']]
+        return primary
+    return _install_hooks_at(agent, Path.home() / f'.{agent}', output=output, dry_run=dry_run)
+
+
+def _install_hooks_at(agent: str, base: Path, output: Path | None = None, dry_run: bool = False) -> dict:
     config_path = base / 'hooks.json'
     script = base / 'hooks/agent-sessions-export.py'
     output = (output or (Path.home() / '.agent-sessions/exports')).expanduser().resolve()

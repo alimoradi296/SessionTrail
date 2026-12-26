@@ -172,6 +172,33 @@ class ReconcileTests(unittest.TestCase):
         self.assertFalse((self.out / f'{SID}.md').exists())
         self.assertEqual(self.run_reconcile()['counts']['exported'], 1)
 
+    def test_reconcile_does_not_overwrite_another_home_before_reporting_collision(self):
+        from agent_sessions.cli import export_session
+        extra = self.home / 'homes/extra'
+        extra_source = extra / 'sessions/2026/02/03/extra.jsonl'
+        extra_source.parent.mkdir(parents=True)
+        self.write(extra_source, events(text='Archived from the extra home.'))
+        config = self.home / '.agent-sessions' / 'config.json'
+        config.parent.mkdir()
+        config.write_text(json.dumps({
+            'codex_homes': [
+                {'path': str(self.home / '.codex'), 'profile': 'default'},
+                {'path': str(extra), 'profile': 'extra'},
+            ],
+        }))
+        with contextlib.redirect_stdout(io.StringIO()):
+            export_session(CodexParser.parse(extra_source), self.out)
+        before_md = (self.out / f'{SID}.md').read_text()
+        before_json = (self.out / 'sessions.json').read_text()
+        report = self.run_reconcile()
+        self.assertEqual((self.out / f'{SID}.md').read_text(), before_md)
+        self.assertEqual((self.out / 'sessions.json').read_text(), before_json)
+        self.assertIn('Archived from the extra home.', before_md)
+        collisions = [row for row in report['sources'] if row.get('error_type') == 'SessionIdCollision']
+        self.assertEqual(len(collisions), 1)
+        self.assertTrue(any('/.codex/' in path for path in collisions[0]['source_paths']))
+        self.assertEqual(report['exit_code'], 1)
+
     def test_lock_prevents_concurrent_reconciliation(self):
         with directory_lock(self.out):
             with self.assertRaises(StorageError):
