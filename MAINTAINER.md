@@ -18,7 +18,7 @@ Default export location: `~/.agent-sessions/exports/` (created by hooks). Keep t
 2. `python3 scripts/check_public_surface.py`
 3. `git status` — no accidental `exports/` or jsonl
 4. Bump `agent_sessions/_version.py` only (`pyproject.toml` reads it dynamically)
-5. Tag **`v0.4.x` only** — never `v4.0.x` (generation v4 ≠ semver 4)
+5. Tag the released package version with a `v` prefix (for example, `v0.6.0`). Never use the generation label as a semver major (for example, `v4.0.0`).
 6. Push only after step 2 passes
 
 ## Personal machine (hooks)
@@ -39,7 +39,7 @@ agent-sessions reconcile --agent claude
 
 ## What to work on
 
-Follow [roadmap.md](roadmap.md) P0 first. Add CLI surface only when **you** used the feature twice in a week.
+Follow the priorities in [roadmap.md](roadmap.md). Add CLI surface only when **you** used the feature twice in a week.
 
 ## Optional local git hook
 

@@ -4,18 +4,22 @@ All notable releases of **agent-sessions** (formerly claude-session-exporter).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-28
+
 ### Added
 
 - Optional private Codex homes through `~/.agent-sessions/config.json`. Default discovery stays `~/.codex`.
 - Local `dashboard` command that reads an export archive and writes private HTML/JSON.
 - Export fields `profile`, `token_basis`, and `compactions`.
+- Version 2 archive index keyed by agent, profile, and native session ID; repeated IDs can be stored in distinct transcript files.
 
 ### Changed
 
 - `stats` and `report` lead with output tokens and treat a missing token record as unavailable, not zero spend.
-- Codex exports, hooks, and reconcile refuse to replace an archived session from a different home, including after that home is removed from the config.
+- Codex exports, hooks, and reconcile refuse to replace an archived session under the same profile from a different home, including after that home is removed from the config.
 - Dashboard HTML and JSON use owner-only file modes.
 - Installed Codex launchers keep the source config path used at install time.
+- Markdown exports show token basis and source-recorded compaction counts when available.
 
 ## [0.5.0] - 2026-12-01
 
@@ -152,6 +156,7 @@ No intentional CLI behavior changes beyond `--version`.
 - **v2 / v1:** shell-based Claude-only exporters (retained in Git history).
 
 [0.5.0]: https://github.com/alimoradi296/agent-sessions/compare/v0.4.5...v0.5.0
+[0.6.0]: https://github.com/alimoradi296/agent-sessions/compare/v0.5.0...v0.6.0
 [0.4.5]: https://github.com/alimoradi296/agent-sessions/compare/v0.4.4...v0.4.5
 [0.4.4]: https://github.com/alimoradi296/agent-sessions/compare/v0.4.3...v0.4.4
 [0.4.3]: https://github.com/alimoradi296/agent-sessions/compare/v0.4.2...v0.4.3

@@ -11,8 +11,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from agent_sessions.cli import cmd_bulk, export_session
+from agent_sessions.analysis.search import search_archive
+from agent_sessions.analysis.doctor import Doctor
 from agent_sessions.parsers.codex import CodexParser
 from agent_sessions.renderers.json_index import JsonIndexRenderer
+from agent_sessions.renderers.markdown import MarkdownRenderer
 from agent_sessions.sources import codex_homes, codex_sessions_root
 
 SID = '11111111-1111-4111-8111-111111111111'
@@ -96,10 +99,12 @@ class SourceHomeTests(unittest.TestCase):
         self.assertEqual(personal.profile, 'personal')
         self.assertEqual(personal.title, 'Personal title')
         self.assertEqual(personal.token_basis, 'unavailable')
+        self.assertIn('**Token basis:** last_snapshot', MarkdownRenderer.render(work))
+        self.assertIn('**Token basis:** unavailable', MarkdownRenderer.render(personal))
         row = JsonIndexRenderer.session_to_dict(work)
         self.assertEqual(row['profile'], 'work')
         self.assertEqual(row['token_basis'], 'last_snapshot')
-        self.assertEqual(row['compactions'], 0)
+        self.assertIsNone(row['compactions'])
 
     def test_compaction_windows_are_unique(self):
         path = self.write(
@@ -108,6 +113,7 @@ class SourceHomeTests(unittest.TestCase):
         )
         session = CodexParser.parse(path)
         self.assertEqual(session.compactions, 2)
+        self.assertIn('**Compactions:** 2 (source-recorded)', MarkdownRenderer.render(session))
 
     def test_hook_root_requires_configured_home(self):
         listed = self.home / 'homes/listed'
@@ -123,17 +129,37 @@ class SourceHomeTests(unittest.TestCase):
         self.assertEqual(codex_sessions_root(listed_path), (listed / 'sessions').resolve())
         self.assertIsNone(codex_sessions_root(unlisted))
 
-    def test_same_session_id_in_two_homes_is_rejected(self):
+    def test_same_session_id_in_two_profiles_is_archived_separately(self):
         first = self.home / 'homes/one'
         second = self.home / 'homes/two'
         self.write(first / 'sessions/a.jsonl', rollout(THIRD, 'First copy.'))
         self.write(second / 'sessions/b.jsonl', rollout(THIRD, 'Second copy.'))
+        (first / 'session_index.jsonl').write_text(json.dumps({'id': THIRD, 'thread_name': 'First title'}) + '\n')
+        (second / 'session_index.jsonl').write_text(json.dumps({'id': THIRD, 'thread_name': 'Second title'}) + '\n')
         self.write_config([
             {'path': str(first), 'profile': 'one'},
             {'path': str(second), 'profile': 'two'},
         ])
-        with self.assertRaises(ValueError):
+        with self.assertRaisesRegex(ValueError, 'select a profile'):
             CodexParser.find_session_files(THIRD)
+        self.assertEqual(len(CodexParser.find_session_files(THIRD, profile='two')), 1)
+        out = self.home / 'exports-duplicates'
+        args = Namespace(agent='codex', project=None, output=str(out), cwd=None,
+                         dry_run=False, coverage=False, since=None, until=None)
+        with contextlib.redirect_stdout(io.StringIO()):
+            cmd_bulk(args)
+        payload = json.loads((out / 'sessions.json').read_text())
+        rows = [row for row in payload['sessions'] if row['id'] == THIRD]
+        self.assertEqual(payload['version'], 2)
+        self.assertEqual({row['profile'] for row in rows}, {'one', 'two'})
+        self.assertEqual({row['title'] for row in rows}, {'First title', 'Second title'})
+        self.assertEqual(len({row['file'] for row in rows}), 2)
+        self.assertTrue(all((out / row['file']).is_file() for row in rows))
+        self.assertTrue(all(f"**Profile:** {row['profile']}" in (out / row['file']).read_text() for row in rows))
+        self.assertEqual((out / 'SESSION_INDEX.md').read_text().count(f'[{THIRD}'), 2)
+        hits = search_archive(out, 'copy', match='any')['hits']
+        self.assertEqual({hit['profile'] for hit in hits}, {'one', 'two'})
+        self.assertEqual(Doctor(out, agents=['codex']).run()['exit_code'], 0)
 
     def test_bulk_exports_each_configured_home(self):
         first = self.home / 'homes/work'
@@ -164,6 +190,9 @@ class SourceHomeTests(unittest.TestCase):
         self.assertEqual(row['profile'], 'default')
         self.assertEqual(row['token_basis'], 'last_snapshot')
         self.assertEqual(row['tokens']['output'], 7)
+        text = (out / row['file']).read_text()
+        self.assertIn('**Token basis:** last_snapshot', text)
+        self.assertNotIn('**Compactions:**', text)
 
 
 if __name__ == '__main__':

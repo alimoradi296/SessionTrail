@@ -126,7 +126,7 @@ class DoctorTests(unittest.TestCase):
             data['sessions'].append(dict(data['sessions'][0]))
         self.edit_index(corrupt)
         report = self.run_doctor()
-        self.assertTrue({'json_index_count', 'duplicate_index_id', 'source_message_counts',
+        self.assertTrue({'json_index_count', 'duplicate_index_identity', 'source_message_counts',
                          'transcript_message_counts'} <= self.codes(report))
         path = self.out / f'{SID}.md'
         path.write_text(path.read_text().replace('**Agent:** codex', '**Agent:** cursor'))

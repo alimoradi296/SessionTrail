@@ -29,15 +29,22 @@ def _packet_hash(packet):
 
 def _prompt(query, projects, records, omitted, review_id, *, compact_review=False, view='dialogue'):
     sources, sections = {}, {}
+    identities_by_id = {}
+    for record in records:
+        identities_by_id.setdefault(record['session_id'], set()).add(record.get('archive_key') or record['session_id'])
     for record in records:
         sid, number = record['session_id'], record['section']
-        if sid not in sources:
-            sources[sid] = {key: record[key] for key in ('session_id', 'agent', 'cwd', 'project_slug')}
-            sources[sid]['sections'] = []
-        key = (sid, number)
+        duplicate_id = len(identities_by_id[sid]) > 1
+        identity = (record.get('archive_key') or sid) if duplicate_id else sid
+        if identity not in sources:
+            sources[identity] = {key: record[key] for key in ('session_id', 'agent', 'cwd', 'project_slug')}
+            if duplicate_id:
+                sources[identity].update(archive_key=identity, profile=record.get('profile', ''))
+            sources[identity]['sections'] = []
+        key = (identity, number)
         if key not in sections:
             sections[key] = dict(section=number, role=record['role'], paragraphs=[])
-            sources[sid]['sections'].append(sections[key])
+            sources[identity]['sections'].append(sections[key])
         span = record['paragraph']
         paragraph = {key: span[key] for key in ('start_line', 'end_line', 'text')}
         if record.get('origin_hint', 'unattributed') != 'unattributed':
@@ -60,7 +67,9 @@ def _prompt(query, projects, records, omitted, review_id, *, compact_review=Fals
             'Do not infer authority, resolve conflicting permissions, or claim complete task coverage.\n'
             'Return JSON with review_id (' + json.dumps(review_id) + '), selected (objects containing session_id, quote, reason), '
             'unresolved_conflicts (boolean), and current_authorization (read_only). '
-            'For repeated quotes, also include section and paragraph_start_line from the supplied paragraph. '
+            + ('If a session_id occurs more than once, include its archive_key from the source record. '
+               if any(len(ids) > 1 for ids in identities_by_id.values()) else '')
+            + 'For repeated quotes, also include section and paragraph_start_line from the supplied paragraph. '
             'Quotes must occur verbatim in a supplied paragraph. Keep conflicting evidence visible.\n'
             f'Review input omissions: {omitted}. Missing input cannot establish complete review.\n\n[\n'
             + ',\n'.join(json.dumps(source, ensure_ascii=False, separators=(',', ':')) for source in sources.values()) + '\n]\n')
@@ -150,15 +159,16 @@ def _prepare_selection_review(directory, output, query, *, projects=None, max_pr
     rows = JsonIndexRenderer.read_entries(index)
     records, omissions, snapshots = [], [], {}
     batches, active_batch = [], []
-    for sid, row in sorted(rows.items()):
+    for entry_key, row in sorted(rows.items()):
+        sid = row['id']
         if not project_matches(row, projects):
             continue
-        path = directory / f'{sid}.md'
+        path = directory / (row.get('file') or f'{sid}.md')
         if not path.is_file() or path.is_symlink():
             omissions.append(dict(session_id=sid, reason='source_unavailable'))
             continue
         raw = path.read_bytes()
-        snapshots[sid] = _hash(raw)
+        snapshots[entry_key] = _hash(raw)
         sections = sections_for_view(raw.decode('utf-8'), view)
         if not projects and not any(query.casefold() in body.casefold() for _, body in sections):
             continue
@@ -167,8 +177,9 @@ def _prepare_selection_review(directory, output, query, *, projects=None, max_pr
             spans = ([dict(start_line=1, end_line=len(body.splitlines()), text=body, sha256=_hash(body.encode()))]
                      if view == 'evidence' else paragraph_spans(body))
             for span in spans:
-                record = dict(session_id=sid, agent=row['agent'], cwd=row.get('cwd', ''),
-                              project_slug=row.get('project_slug', ''), source_sha256=snapshots[sid], section=number,
+                record = dict(session_id=sid, archive_key=row.get('archive_key'), profile=row.get('profile', ''),
+                              agent=row['agent'], cwd=row.get('cwd', ''),
+                              project_slug=row.get('project_slug', ''), source_sha256=snapshots[entry_key], section=number,
                               role=role, section_sha256=section_digest, paragraph=span)
                 record['origin_hint'] = paragraph_origin_hint(body, span['start_line'], span['end_line'])
                 candidates = active_batch if batch_review else records
@@ -210,7 +221,10 @@ def _prepare_selection_review(directory, output, query, *, projects=None, max_pr
         prompt = render(query, projects, records, len(omissions), review_id)
     if len(prompt) > max_prompt_chars:
         raise ValueError('Review framing exceeds the prompt budget. Use a larger budget or narrower scope.')
-    if index.read_bytes() != index_raw or any(_hash((directory / f'{sid}.md').read_bytes()) != digest for sid, digest in snapshots.items()):
+    if index.read_bytes() != index_raw or any(
+        _hash((directory / (rows[entry_key].get('file') or f"{rows[entry_key]['id']}.md")).read_bytes()) != digest
+        for entry_key, digest in snapshots.items()
+    ):
         raise StorageError('Review inputs changed during preparation. Retry with settled exports.')
     packet = dict(version=2, review_id=review_id, archive=str(directory), query=query, projects=projects, index_sha256=_hash(index_raw),
                   scope_sha256=review_scope_hash(rows, projects),
@@ -257,14 +271,18 @@ def read_selection_packet(directory):
     if packet.get('view', 'dialogue') not in ('dialogue', 'evidence'):
         raise ValueError('Source view must be dialogue or evidence.')
     archive = Path(packet['archive'])
+    archive_rows = JsonIndexRenderer.read_entries(archive / 'sessions.json')
+    rows_by_archive_key = {key: row for key, row in archive_rows.items()}
     index_changed = (review_scope_hash(JsonIndexRenderer.read_entries(archive / 'sessions.json'), packet['projects'])
                      != packet['scope_sha256'] if 'scope_sha256' in packet else
                      _hash((archive / 'sessions.json').read_bytes()) != packet['index_sha256'])
     if index_changed:
         raise ValueError('Archive metadata changed after review preparation. Prepare a new packet.')
-    for sid, digest in packet['source_snapshots'].items():
-        validate_session_id(sid)
-        path = archive / f'{sid}.md'
+    for key, digest in packet['source_snapshots'].items():
+        row = rows_by_archive_key.get(key)
+        if row is None:
+            raise ValueError('A source identity changed after review preparation. Prepare a new packet.')
+        path = archive / (row.get('file') or f'{row["id"]}.md')
         if not path.is_file() or path.is_symlink() or _hash(path.read_bytes()) != digest:
             raise ValueError('A source changed after review preparation. Prepare a new packet.')
     return packet
@@ -293,8 +311,10 @@ def import_selection_review(packet_directory, answer, output):
     anchors, seen = [], set()
     for item in response['selected']:
         basic_fields = {'session_id', 'quote', 'reason'}
+        identity_fields = basic_fields | {'archive_key'}
         location_fields = {'section', 'paragraph_start_line'}
-        if (not isinstance(item, dict) or set(item) not in (basic_fields, basic_fields | location_fields)
+        if (not isinstance(item, dict) or set(item) not in (basic_fields, basic_fields | location_fields,
+                                                            identity_fields, identity_fields | location_fields)
                 or not isinstance(item['quote'], str) or not item['quote'].strip()
                 or not isinstance(item['reason'], str) or not item['reason'].strip() or len(item['reason']) > 4000):
             raise ValueError('Every selection needs a source id, exact quote, and nonempty explanation.')
@@ -302,17 +322,20 @@ def import_selection_review(packet_directory, answer, output):
             raise ValueError('Selection section and paragraph_start_line must be positive integers.')
         validate_session_id(item['session_id'])
         matches = [record for record in packet['records'] if record['session_id'] == item['session_id']
+                   and ('archive_key' not in item or record.get('archive_key') == item['archive_key'])
                    and item['quote'] in record['paragraph']['text']
                    and ('section' not in item or (record['section'] == item['section']
                         and record['paragraph']['start_line'] == item['paragraph_start_line']))]
         if len(matches) != 1:
             raise ValueError('A selected quote is absent from reviewed evidence or matches multiple paragraphs.')
         record = matches[0]
-        key = (record['session_id'], record['section'], record['paragraph']['start_line'])
+        key = (record.get('archive_key') or record['session_id'], record['section'], record['paragraph']['start_line'])
         if key in seen:
             raise ValueError('Multiple selections refer to the same paragraph. Submit one complete paragraph selection.')
         seen.add(key)
         anchor = {key: record[key] for key in ('session_id', 'agent', 'role', 'section', 'source_sha256', 'section_sha256')}
+        if record.get('archive_key'):
+            anchor.update(archive_key=record['archive_key'], profile=record.get('profile', ''))
         anchor.update(id='assistant-' + _hash(json.dumps(key).encode())[:16], quote=item['quote'], unit='paragraph',
                       paragraph={key: record['paragraph'][key] for key in ('start_line', 'end_line', 'sha256')},
                       anchor_method='complete_section_v1', selection_reason=item['reason'],

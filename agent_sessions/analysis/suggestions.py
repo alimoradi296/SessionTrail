@@ -55,16 +55,17 @@ def suggest_requirements(directory, query, *, projects=None, limit=10, max_parag
     rows = JsonIndexRenderer.read_entries(directory / 'sessions.json')
     candidates, warnings, snapshots, omissions = [], [], {}, []
     oversized = 0
-    for sid, row in rows.items():
+    for entry_key, row in rows.items():
         if not project_matches(row, projects):
             continue
-        path = directory / f'{sid}.md'
+        sid = row['id']
+        path = directory / (row.get('file') or f'{sid}.md')
         if not path.is_file() or path.is_symlink():
             warnings.append(dict(code='suggestion_source_unavailable', session_id=sid))
             continue
         raw = path.read_bytes()
         digest = hashlib.sha256(raw).hexdigest()
-        snapshots[sid] = digest
+        snapshots[entry_key] = digest
         sections = conversation_sections(raw.decode('utf-8'))
         query_session = any(query.casefold() in body.casefold() for _, body in sections)
         # Cross-session relevance is only proposed within explicit metadata scope.
@@ -84,9 +85,10 @@ def suggest_requirements(directory, query, *, projects=None, limit=10, max_parag
                                               paragraph_chars=len(span['text']), source_sha256=digest,
                                               section_sha256=section_digest))
                     continue
-                identity = [sid, row['agent'], section_digest, number, span['start_line'], span['end_line']]
+                identity = [row.get('archive_key'), section_digest, number, span['start_line'], span['end_line']]
                 candidate_id = 'suggested-' + hashlib.sha256(json.dumps(identity).encode()).hexdigest()[:16]
-                anchor = dict(id=candidate_id, session_id=sid, agent=row['agent'], role=role, section=number,
+                anchor = dict(id=candidate_id, session_id=sid, archive_key=row.get('archive_key'),
+                              profile=row.get('profile', ''), agent=row['agent'], role=role, section=number,
                               quote=span['text'], unit='paragraph', source_sha256=digest,
                               section_sha256=section_digest, anchor_method='complete_section_v1',
                               paragraph={key: span[key] for key in ('start_line', 'end_line', 'sha256')})
@@ -98,7 +100,8 @@ def suggest_requirements(directory, query, *, projects=None, limit=10, max_parag
     candidates.sort(key=lambda candidate: (-candidate['score'], candidate['anchor']['session_id'],
                                            candidate['anchor']['section'], candidate['anchor']['paragraph']['start_line']))
     if ((directory / 'sessions.json').read_bytes() != index_snapshot
-            or any(hashlib.sha256((directory / f'{sid}.md').read_bytes()).hexdigest() != digest for sid, digest in snapshots.items())):
+            or any(hashlib.sha256((directory / (rows[entry_key].get('file') or f"{rows[entry_key]['id']}.md")).read_bytes()).hexdigest() != digest
+                   for entry_key, digest in snapshots.items())):
         raise StorageError('A source changed while suggesting evidence. Retry with settled exports.')
     return dict(method='bounded_paragraph_suggestions_v1', origin_method=ORIGIN_METHOD, read_only=True, ready=False,
                 scope=scope_summary(rows, projects), candidates=candidates[:limit], candidates_found=len(candidates),

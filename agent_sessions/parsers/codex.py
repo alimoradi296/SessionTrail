@@ -51,14 +51,19 @@ class CodexParser:
         return match.group() if match else path.stem
 
     @classmethod
-    def find_session_files(cls, session_id: str) -> list[Path]:
+    def find_session_files(cls, session_id: str, profile: str | None = None) -> list[Path]:
         # Metadata is authoritative: matching a child suffix must not select
         # another session. Read metadata even if a filename lacks the ID.
         matches = [p for p in cls.list_sessions() if cls.session_id(p) == session_id]
+        if profile is not None:
+            matches = [path for path in matches
+                       if (codex_home_for(path) and codex_home_for(path).profile == profile)]
+            if not matches:
+                return []
         homes = {codex_group_key(path, session_id)[0] for path in matches}
         if len(homes) > 1:
             raise ValueError(
-                f"Codex session {session_id} appears in more than one configured home"
+                f"Codex session {session_id} appears in more than one configured home; select a profile for export"
             )
         return matches
 
@@ -77,9 +82,9 @@ class CodexParser:
         return sorted(paths)
 
     @classmethod
-    def _load_thread_names(cls) -> dict[str, str]:
+    def _load_thread_names(cls, home=None) -> dict[str, str]:
         names: dict[str, str] = {}
-        for home in codex_homes():
+        for home in ([home] if home else codex_homes()):
             path = home.path / "session_index.jsonl"
             if not path.exists():
                 continue
@@ -110,6 +115,7 @@ class CodexParser:
         if len(identities) != 1:
             raise ValueError("Cannot merge different Codex session IDs")
         sid = identities.pop()
+        home = codex_home_for(sorted(paths)[0])
         events = []
         seen: Counter = Counter()
         for path in sorted(set(paths)):
@@ -237,10 +243,9 @@ class CodexParser:
         messages.sort(key=lambda msg: msg.timestamp or floor)
         if not messages:
             return None
-        home = codex_home_for(sorted(paths)[0])
         return Session(
             id=sid, agent=Agent.CODEX,
-            title=cls._load_thread_names().get(sid, "Codex Session"),
+            title=cls._load_thread_names(home).get(sid, "Codex Session"),
             cwd=cwd, branch=branch, model=model, model_provider=provider,
             parent_id=str(parent_id) if parent_id else None,
             started_at=min(times) if times else None,
@@ -249,7 +254,8 @@ class CodexParser:
             source_path=str(sorted(paths)[0]),
             source_paths=[str(p) for p in sorted(set(paths))],
             profile=home.profile if home else "",
-            compactions=len(compact_windows) if compact_windows else compact_events,
+            compactions=(len(compact_windows) if compact_windows else compact_events)
+            if compact_events else None,
             token_basis="last_snapshot" if saw_tokens else "unavailable",
         )
 

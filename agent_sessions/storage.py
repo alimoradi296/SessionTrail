@@ -7,6 +7,8 @@ Replacements are atomic per file, not a transaction across several files.
 from __future__ import annotations
 
 import errno
+import hashlib
+import json
 import math
 import os
 import re
@@ -34,6 +36,20 @@ class InvalidIndexError(StorageError):
 def validate_session_id(session_id: str) -> None:
     if not isinstance(session_id, str) or not re.fullmatch(r'[\w-]+', session_id):
         raise StorageError('Invalid session ID. Expected a filename-safe identifier.')
+
+
+def archive_key(agent: str, profile: str, session_id: str) -> str:
+    """Stable archive identity for one native session in one configured profile."""
+    validate_session_id(session_id)
+    if agent == 'codex' and not profile:
+        profile = 'default'
+    return json.dumps([agent, profile or "", session_id], ensure_ascii=False, separators=(",", ":"))
+
+
+def archive_filename(session_id: str, key: str) -> str:
+    """Collision-safe transcript name derived from a complete archive identity."""
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:12]
+    return f"{session_id}--{digest}.md"
 
 
 def _try_lock(stream) -> None:

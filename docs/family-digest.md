@@ -12,7 +12,7 @@ It does not prove that a statement remains in force, that a child is live, or th
 
 - Python 3.10 or later
 - An editable install of this package: `python -m pip install -e .`
-- An export archive that already contains `sessions.json` and `{session_id}.md` files
+- An export archive that already contains `sessions.json` and the transcript files referenced by its rows
 
 ## Synthetic end-to-end example
 

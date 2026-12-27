@@ -30,6 +30,20 @@ def _write(archive: Path, session: Session) -> None:
 
 
 class FamilyDigestTests(unittest.TestCase):
+    def test_duplicate_codex_ids_can_be_selected_by_profile(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            archive = Path(temporary)
+            for profile, text in (('work', 'Work profile user turn.'), ('personal', 'Personal profile user turn.')):
+                _write(archive, Session(
+                    id='shared-native-id', agent=Agent.CODEX, profile=profile, title=f'{profile} session',
+                    messages=[Message(role='user', text=text)],
+                ))
+            with self.assertRaisesRegex(ValueError, 'select its profile'):
+                build_family_digest(archive, 'shared-native-id')
+            report = build_family_digest(archive, 'shared-native-id', source_profile='personal')
+            self.assertEqual(report['member_count'], 1)
+            self.assertEqual(report['members'][0]['title'], 'personal session')
+
     def test_walks_ancestors_and_descendants_with_quotes(self):
         with tempfile.TemporaryDirectory() as temporary:
             archive = Path(temporary)

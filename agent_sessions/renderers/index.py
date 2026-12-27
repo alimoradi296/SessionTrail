@@ -21,20 +21,20 @@ Searchable one-line-per-session log. Newest first.
 class IndexRenderer:
 
     @classmethod
-    def make_entry(cls, session: Session) -> str:
+    def make_entry(cls, session: Session, filename: str | None = None) -> str:
         summary = _cell(session.summary or session.title)[:160].rstrip()
         parent = f" ← `{session.parent_id[:8]}…`" if session.parent_id else ""
         msg_count = f"{session.user_message_count}u/{session.assistant_message_count}a"
 
         return (
             f"| `{session.id[:8]}…` "
-            f"| {session.agent.value} "
+            f"| {session.agent.value}{f' / {session.profile}' if session.profile else ''} "
             f"| {session.date_str}{' (file mtime)' if session.date_source == 'file_mtime' else ''} "
             f"| `{_cell(session.branch)}` "
             f"| {session.duration_human} "
             f"| {msg_count} "
             f"| {summary}{parent} "
-            f"| [{session.id}.md]({session.id}.md) |"
+            f"| [{filename or f'{session.id}.md'}]({filename or f'{session.id}.md'}) |"
         )
 
     @classmethod
@@ -51,10 +51,10 @@ class IndexRenderer:
             for line in lines[sep_idx + 1:]:
                 if not line.strip():
                     continue
-                match = re.search(r"\| \[([\w-]+)\.md\]\(\1\.md\) \|$", line)
+                match = re.search(r"\| \[([\w-]+\.md)\]\(\1\) \|$", line)
                 if not match or not line.startswith("| ") or match[1] in entries:
                     raise ValueError("Malformed or duplicate index row")
-                entries[match[1]] = line
+                entries[match[1][:-3]] = line
             return lines[:sep_idx + 1], entries
         except (OSError, UnicodeError, ValueError, StopIteration) as error:
             raise InvalidIndexError(
@@ -62,17 +62,21 @@ class IndexRenderer:
             ) from error
 
     @classmethod
-    def render_update(cls, session: Session, index_path: Path) -> str:
+    def render_update(cls, session: Session, index_path: Path, filename: str | None = None) -> str:
         validate_session_id(session.id)
         header, entries = cls.read_entries(index_path)
-        entries.pop(session.id, None)
-        return "\n".join(header + [cls.make_entry(session)] + list(entries.values())) + "\n"
+        name = filename or f"{session.id}.md"
+        entries.pop(name[:-3], None)
+        return "\n".join(header + [cls.make_entry(session, name)] + list(entries.values())) + "\n"
 
     @classmethod
     def update(cls, session: Session, index_path: Path) -> None:
         validate_session_id(session.id)
+        from agent_sessions.renderers.json_index import JsonIndexRenderer
+        entries = JsonIndexRenderer.read_entries(index_path.parent / "sessions.json")
+        filename = JsonIndexRenderer.prepare_entry(session, entries)["file"]
         with directory_lock(index_path.parent):
-            atomic_write_text(index_path, cls.render_update(session, index_path))
+            atomic_write_text(index_path, cls.render_update(session, index_path, filename=filename))
 
 
 def _cell(text: str) -> str:

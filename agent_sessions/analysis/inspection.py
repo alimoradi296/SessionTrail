@@ -51,12 +51,16 @@ def inspection_id(identity):
 def inspection_summary(rows, digests, notes, projects=None):
     projects = normalize_projects(projects)
     notes = {note['session_id']: note for note in validate_inspections(notes)}
+    id_counts = Counter(row['id'] for row in rows.values())
     sources = []
-    for sid, row in rows.items():
+    for entry_key, row in rows.items():
         if not project_matches(row, projects):
             continue
+        sid = row['id']
         prior = notes.get(sid)
-        digest = digests.get(sid)
+        if id_counts[sid] > 1:
+            prior = None
+        digest = digests.get(entry_key)
         identity = source_identity(row, digest)
         status = ('unavailable' if digest is None else 'uninspected' if prior is None else
                   'metadata_changed' if any(prior[key] != identity[key] for key in ('agent', 'cwd', 'project_slug')) else
@@ -74,8 +78,8 @@ def read_source(directory, session_id, projects=None):
     validate_session_id(session_id)
     projects = normalize_projects(projects)
     rows = JsonIndexRenderer.read_entries(directory / 'sessions.json')
-    row = rows.get(session_id)
-    path = directory / f'{session_id}.md'
+    row = JsonIndexRenderer.find_by_id(rows, session_id)
+    path = directory / (row.get('file') or f'{session_id}.md') if row else directory / f'{session_id}.md'
     if row is None or not project_matches(row, projects) or not path.is_file() or path.is_symlink():
         raise ValueError('Inspection needs an indexed, in-scope regular transcript file.')
     raw = path.read_bytes()
@@ -105,7 +109,7 @@ def inspection_report(directory, notes, *, projects=None, session_id=None, chang
     for sid, row in rows.items():
         if not project_matches(row, projects):
             continue
-        path = directory / f'{sid}.md'
+        path = directory / (row.get('file') or f"{row['id']}.md")
         if path.is_file() and not path.is_symlink():
             digests[sid] = hashlib.sha256(path.read_bytes()).hexdigest()
     report = inspection_summary(rows, digests, notes, projects)
@@ -113,7 +117,11 @@ def inspection_report(directory, notes, *, projects=None, session_id=None, chang
                   boundary='Current indexed exports only. Notes do not establish understanding or resolve review candidates.')
     if session_id is not None:
         identity, sections = read_source(directory, session_id, projects)
-        if identity['source_sha256'] != digests.get(session_id) or source_identity(rows[session_id], identity['source_sha256']) != identity:
+        row = JsonIndexRenderer.find_by_id(rows, session_id)
+        if row is None:
+            raise ValueError('Inspection needs an indexed source session.')
+        key = next((entry_key for entry_key, candidate in rows.items() if candidate is row), session_id)
+        if identity['source_sha256'] != digests.get(key) or source_identity(row, identity['source_sha256']) != identity:
             raise ValueError('The source changed during inspection. Retry with settled exports.')
         prior = next((note for note in notes if note['session_id'] == session_id), None)
         prior_hashes = prior['sections'] if prior else []

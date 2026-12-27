@@ -68,6 +68,7 @@ def codex_homes() -> list[SourceHome]:
         raise ValueError("codex_homes must be a non-empty list")
     homes: list[SourceHome] = []
     seen: set[Path] = set()
+    seen_profiles: set[str] = set()
     for index, row in enumerate(rows):
         if isinstance(row, str):
             path = Path(row).expanduser()
@@ -84,6 +85,9 @@ def codex_homes() -> list[SourceHome]:
         if resolved in seen:
             raise ValueError(f"Duplicate Codex home: {path}")
         seen.add(resolved)
+        if profile in seen_profiles:
+            raise ValueError(f"Duplicate Codex profile: {profile}")
+        seen_profiles.add(profile)
         homes.append(SourceHome(agent="codex", path=path, profile=profile))
     return homes
 

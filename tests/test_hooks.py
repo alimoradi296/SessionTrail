@@ -158,7 +158,7 @@ class HookTests(unittest.TestCase):
         self.assertEqual(row['id'], OTHER)
         self.assertEqual(row['profile'], 'extra')
 
-    def test_codex_hook_rejects_same_session_id_from_another_home(self):
+    def test_codex_hook_archives_same_session_id_from_distinct_profiles(self):
         first = self.transcript('codex', SID)
         extra = self.home / 'homes/extra'
         extra_path = extra / f'sessions/2026/02/03/rollout-{SID}.jsonl'
@@ -177,15 +177,13 @@ class HookTests(unittest.TestCase):
             'session_id': SID, 'transcript_path': str(first),
         })
         self.assertEqual(first_run.returncode, 0, first_run.stderr)
-        before = (self.out / f'{SID}.md').read_text()
         second_run = self.run_hook(result['installs'][1]['script_path'], {
             'session_id': SID, 'transcript_path': str(extra_path),
         })
-        self.assertNotEqual(second_run.returncode, 0)
-        self.assertIn('already archived from another home', second_run.stderr)
-        self.assertEqual((self.out / f'{SID}.md').read_text(), before)
-        row = json.loads((self.out / 'sessions.json').read_text())['sessions'][0]
-        self.assertEqual(row['profile'], 'default')
+        self.assertEqual(second_run.returncode, 0, second_run.stderr)
+        rows = [row for row in json.loads((self.out / 'sessions.json').read_text())['sessions'] if row['id'] == SID]
+        self.assertEqual({row['profile'] for row in rows}, {'default', 'extra'})
+        self.assertEqual(len({row['file'] for row in rows}), 2)
 
     def test_codex_hook_keeps_archived_home_after_config_removes_it(self):
         first = self.transcript('codex', SID)
@@ -212,17 +210,15 @@ class HookTests(unittest.TestCase):
             row.pop('source_home', None)
         index_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + '\n')
         before_md = (self.out / f'{SID}.md').read_text()
-        before_json = index_path.read_text()
         config_path.write_text(json.dumps({
             'codex_homes': [{'path': str(self.home / '.codex'), 'profile': 'default'}],
         }))
         replacement = self.run_hook(result['installs'][0]['script_path'], {
             'session_id': SID, 'transcript_path': str(first),
         })
-        self.assertNotEqual(replacement.returncode, 0)
-        self.assertIn('already archived from another home', replacement.stderr)
+        self.assertEqual(replacement.returncode, 0, replacement.stderr)
         self.assertEqual((self.out / f'{SID}.md').read_text(), before_md)
-        self.assertEqual(index_path.read_text(), before_json)
+        self.assertEqual(len(json.loads(index_path.read_text())['sessions']), 2)
 
     def test_codex_launcher_keeps_custom_config_without_environment(self):
         extra = self.home / 'homes/extra'

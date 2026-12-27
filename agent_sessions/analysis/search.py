@@ -88,7 +88,7 @@ def _refresh(connection, directory, projects, view, *, empty_cache=False):
     current = set()
     updates = []
     for sid, row in rows.items():
-        path = directory / f'{sid}.md'
+        path = directory / (row.get('file') or f'{row["id"]}.md')
         if path.is_symlink():
             report['warnings'].append(dict(code='transcript_symlink_skipped', session_id=sid))
             continue
@@ -204,17 +204,18 @@ def _retrieve(connection, directory, query, match, limit, agent, projects, since
     for sid, section, speaker, text, metadata, digest, score in result:
         row = json.loads(metadata)
         quote, start, end = _quote(text, query)
-        hits.append(dict(session_id=sid, agent=row['agent'], title=row.get('title', ''),
+        hits.append(dict(session_id=row['id'], archive_key=row.get('archive_key'), profile=row.get('profile', ''),
+                         agent=row['agent'], title=row.get('title', ''),
                          project=row.get('project_slug') or row.get('cwd', ''),
                          project_metadata=dict(cwd=row.get('cwd') or '', project_slug=row.get('project_slug') or ''),
                          date=row.get('date', ''), date_source=row.get('date_source', 'unknown'),
                          section=int(section), role=speaker, quote=quote,
                          quote_start=start, quote_end=end, section_chars=len(text),
-                         source_path=str((directory / f'{sid}.md').resolve()), source_sha256=digest,
+                         source_path=str((directory / (row.get('file') or f'{row["id"]}.md')).resolve()), source_sha256=digest,
                          score=-score, verification='not_checked'))
         if view == 'evidence':
             if sid not in raw_sources:
-                path = directory / f'{sid}.md'
+                path = directory / (row.get('file') or f'{row["id"]}.md')
                 raw = _read_source(path)
                 if hashlib.sha256(raw).hexdigest() != digest:
                     raise StorageError('Evidence changed during search. Retry with settled exports.')

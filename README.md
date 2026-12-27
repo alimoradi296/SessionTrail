@@ -15,7 +15,7 @@
   <a href="docs/privacy.md"><img src="https://img.shields.io/badge/privacy-local--first-c4b59a" alt="Local-first privacy" /></a>
 </p>
 
-Formerly `claude-session-exporter`. Package version **0.5.0** — generation v4 archive + **0.5.x recall** (`agent_sessions._version`).
+Formerly `claude-session-exporter`. Package version **0.6.0** — generation v4 archive with recall, configurable Codex homes, and a local dashboard (`agent_sessions._version`).
 
 **Stability:** `export`, `bulk`, `install`, `hook`, `search`, `index`, `stats`, `doctor`, `reconcile`, **`brief`**, and **`resume --here`** are the supported archive surface. `family`, `topic`, `handoff`, `restore`, `distill`, and related commands are optional/experimental for local workflows.
 

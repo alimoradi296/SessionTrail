@@ -1,11 +1,11 @@
 # Roadmap (generation v4)
 
-Package version: **0.5.0** (`agent_sessions._version`). Semver stays on **0.4.x** for generation v4. See [docs/VERSIONING.md](docs/VERSIONING.md).
+Package version: **0.6.0** (`agent_sessions._version`). Generation v4 is the archive product line; package versions follow the semver policy in [docs/VERSIONING.md](docs/VERSIONING.md).
 
 ## In scope
 
 - **Parsers** — Claude Code, Codex, Cursor JSONL → canonical `Session`
-- **Export** — `export`, `bulk`, hooks, atomic indexes (`{id}.md`, `SESSION_INDEX.md`, `sessions.json`)
+- **Export** — `export`, `bulk`, hooks, atomic indexes (`{id}.md` plus collision suffixes, `SESSION_INDEX.md`, `sessions.json`)
 - **Reconcile** — backfill and refresh from native sources; Codex multi-file merge; Cursor duplicate-ID resolution
 - **Doctor** — read-only archive and hook diagnostics; `--skip-sources` for large archives
 - **Search** — index cache, FTS, evidence view

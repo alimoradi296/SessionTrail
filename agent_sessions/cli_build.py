@@ -158,6 +158,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_export = sub.add_parser("export", help="Export a single session")
     p_export.add_argument("agent", choices=list(PARSERS.keys()))
     p_export.add_argument("session_id")
+    p_export.add_argument("--profile", help="Select a Codex home profile when session IDs are duplicated")
     p_export.add_argument("-o", "--output", help="Output directory")
     p_export.add_argument("--cwd", help="Project working directory (for auto-detection)")
     p_export.add_argument("--dry-run", action="store_true", help="Show what would be exported")
@@ -254,6 +255,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Build a cited lineage digest from exported parent_id links",
     )
     p_family.add_argument("session_id", help="Focus session ID already present in the archive index")
+    p_family.add_argument("--source-profile", help="Select a Codex home profile when the focus ID is duplicated")
     p_family.add_argument("-d", "--directory", help="Exported sessions directory")
     p_family.add_argument(
         "--max-quote-chars",

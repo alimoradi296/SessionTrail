@@ -134,7 +134,7 @@ class StorageTests(unittest.TestCase):
                 self.assertEqual(before, self.destinations())
         self.assertFalse(list(self.out.glob('.agent-sessions-*.tmp')))
 
-    def test_duplicate_json_ids_and_agent_collisions_are_rejected(self):
+    def test_duplicate_archive_identity_is_rejected_but_agent_collision_is_distinct(self):
         session = self.export()
         path = self.out / 'sessions.json'
         data = json.loads(path.read_text())
@@ -144,8 +144,11 @@ class StorageTests(unittest.TestCase):
             self.export('synthetic-new')
         path.write_text(json.dumps([row]))
         session.agent = Agent.CURSOR
-        with self.assertRaises(InvalidIndexError):
-            JsonIndexRenderer.update(session, path)
+        JsonIndexRenderer.update(session, path)
+        data = json.loads(path.read_text())
+        self.assertEqual(data['version'], 2)
+        self.assertEqual(len(data['sessions']), 2)
+        self.assertEqual(len({entry['file'] for entry in data['sessions']}), 2)
 
     def test_legacy_list_index_and_full_id_updates_preserve_other_entries(self):
         self.export('synthetic-same-prefix-a')
@@ -159,6 +162,21 @@ class StorageTests(unittest.TestCase):
         text = (self.out / 'SESSION_INDEX.md').read_text()
         self.assertEqual(text.count('[synthetic-same-prefix-a.md]'), 1)
         self.assertEqual(text.count('[synthetic-same-prefix-b.md]'), 1)
+
+    def test_legacy_codex_index_upgrades_into_default_profile_identity(self):
+        session = self.export('synthetic-legacy-codex')
+        path = self.out / 'sessions.json'
+        data = json.loads(path.read_text())
+        row = data['sessions'][0]
+        row.pop('archive_key', None)
+        row.pop('profile', None)
+        row.pop('file', None)
+        path.write_text(json.dumps({'version': 1, 'count': 1, 'sessions': [row]}))
+        JsonIndexRenderer.update(session, path)
+        upgraded = json.loads(path.read_text())
+        self.assertEqual(upgraded['version'], 2)
+        self.assertEqual(upgraded['count'], 1)
+        self.assertEqual(upgraded['sessions'][0]['profile'], 'default')
 
     def test_staging_failure_leaves_old_files_and_cleans_temporary_files(self):
         self.export()

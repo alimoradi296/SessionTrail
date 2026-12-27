@@ -172,7 +172,7 @@ class ReconcileTests(unittest.TestCase):
         self.assertFalse((self.out / f'{SID}.md').exists())
         self.assertEqual(self.run_reconcile()['counts']['exported'], 1)
 
-    def test_reconcile_does_not_overwrite_another_home_before_reporting_collision(self):
+    def test_reconcile_keeps_same_id_from_distinct_profiles(self):
         from agent_sessions.cli import export_session
         extra = self.home / 'homes/extra'
         extra_source = extra / 'sessions/2026/02/03/extra.jsonl'
@@ -188,16 +188,12 @@ class ReconcileTests(unittest.TestCase):
         }))
         with contextlib.redirect_stdout(io.StringIO()):
             export_session(CodexParser.parse(extra_source), self.out)
-        before_md = (self.out / f'{SID}.md').read_text()
-        before_json = (self.out / 'sessions.json').read_text()
         report = self.run_reconcile()
-        self.assertEqual((self.out / f'{SID}.md').read_text(), before_md)
-        self.assertEqual((self.out / 'sessions.json').read_text(), before_json)
-        self.assertIn('Archived from the extra home.', before_md)
-        collisions = [row for row in report['sources'] if row.get('error_type') == 'SessionIdCollision']
-        self.assertEqual(len(collisions), 1)
-        self.assertTrue(any('/.codex/' in path for path in collisions[0]['source_paths']))
-        self.assertEqual(report['exit_code'], 1)
+        self.assertEqual(report['exit_code'], 0)
+        rows = [row for row in json.loads((self.out / 'sessions.json').read_text())['sessions'] if row['id'] == SID]
+        self.assertEqual({row['profile'] for row in rows}, {'default', 'extra'})
+        self.assertEqual(len({row['file'] for row in rows}), 2)
+        self.assertTrue(any('Archived from the extra home.' in (self.out / row['file']).read_text() for row in rows))
 
     def test_lock_prevents_concurrent_reconciliation(self):
         with directory_lock(self.out):
@@ -222,16 +218,15 @@ class ReconcileTests(unittest.TestCase):
         self.assertEqual(error.exception.code, 1)
         self.assertEqual(json.loads(output.getvalue())['exit_code'], 1)
 
-    def test_cross_agent_id_collision_is_reported_in_dry_and_real_runs(self):
+    def test_cross_agent_id_collision_is_archived_as_two_identities(self):
         cursor = self.home / '.cursor/projects/example/agent-transcripts' / SID / f'{SID}.jsonl'
         cursor.parent.mkdir(parents=True)
         self.write(cursor, [dict(role='user', message=dict(content='A synthetic Cursor request.'))])
-        for dry_run in (True, False):
-            with self.subTest(dry_run=dry_run):
-                report = reconcile(self.out, ['codex', 'cursor'], dry_run=dry_run)
-                self.assertEqual(report['counts']['error'], 1)
-                self.assertEqual(report['sources'][-1]['error_type'], 'SessionIdCollision')
-        self.assertIn('**Agent:** codex', (self.out / f'{SID}.md').read_text())
+        report = reconcile(self.out, ['codex', 'cursor'], dry_run=False)
+        self.assertEqual(report['counts']['error'], 0)
+        rows = [row for row in json.loads((self.out / 'sessions.json').read_text())['sessions'] if row['id'] == SID]
+        self.assertEqual({row['agent'] for row in rows}, {'codex', 'cursor'})
+        self.assertEqual(len({row['file'] for row in rows}), 2)
 
     def test_cursor_duplicate_project_slugs_pick_newest_source(self):
         sid = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'

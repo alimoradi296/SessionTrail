@@ -26,7 +26,7 @@ agent_sessions/
     cursor.py         — Cursor IDE JSONL parser
   renderers/
     __init__.py
-    markdown.py       — Session → {session_id}.md
+    markdown.py       — Session → indexed transcript filename
     index.py          — Session → SESSION_INDEX.md (one line per session)
     json_index.py     — Session → sessions.json (machine-readable)
   analysis/
@@ -47,7 +47,7 @@ examples/           — demo.py, family_digest_demo.py, continuity_demo.py only
 ## Key Design Decisions (Do Not Revert)
 
 - **Parser/renderer split** — parsers return a `Session` dataclass, renderers consume it. Adding a new agent = one new parser file. Never put agent-specific logic in renderers.
-- **Filename is `{session_id}.md`** — overwrite on re-export, no duplicates.
+- **Archive identity is agent + profile + native session ID.** Keep `{session_id}.md` for an unambiguous archive entry; use a stable suffix when another entry has the same native ID. The JSON index is the authority for transcript filenames.
 - **`away_summary` is the real summary** (Claude only) — prefer last one (most complete).
 - **`forkedFrom` is the rewind/branch link** — read from first message in Claude sessions.
 - **`SESSION_INDEX.md` stays one line per session** — grep-able. Never turn it into a full transcript.

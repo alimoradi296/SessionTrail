@@ -126,7 +126,8 @@ def select_sources(directory: Path, query: str, last: int = 5,
         sid = row.get('id', '')
         if not sid or Path(sid).name != sid or sid in ('.', '..'):
             continue
-        path = directory / f'{sid}.md'
+        filename = row.get('file') or f'{sid}.md'
+        path = directory / filename
         if not path.is_file() or path.is_symlink():
             continue
         raw = path.read_bytes()

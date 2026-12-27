@@ -12,6 +12,7 @@ from agent_sessions.parsers import PARSERS
 from agent_sessions.parsers.codex import CodexParser
 from agent_sessions.parsers.cursor import CursorParser
 from agent_sessions.sources import codex_group_key, codex_homes
+from agent_sessions.storage import archive_key
 
 READ_ERRORS = (OSError, UnicodeError)
 UNREADABLE = object()
@@ -39,7 +40,7 @@ class Doctor:
         rows = self.check_exports()
         if not self.index_readable:
             self.add('info', 'export_comparison_skipped', 'Source comparisons require a readable JSON index.')
-        by_key = {(row['agent'], row['id']): row for row in rows}
+        by_key = {archive_key(row['agent'], row.get('profile') or '', row['id']): row for row in rows}
         if self.skip_source_scan:
             self.add('info', 'source_scan_skipped',
                      'Source transcript scan skipped; export index and hooks were inspected only.')
@@ -81,6 +82,7 @@ class Doctor:
             if isinstance(data, dict) and data.get('count') != len(entries):
                 self.add('error', 'json_index_count', 'The stored count differs from the sessions list.', path=str(index))
             seen = set()
+            seen_files = set()
             for row in entries:
                 if not isinstance(row, dict):
                     self.add('error', 'json_index_entry', 'Index entry is not an object.')
@@ -90,18 +92,25 @@ class Doctor:
                         or not re.fullmatch(r'[\w-]+', sid) or not isinstance(agent, str) or agent not in PARSERS):
                     self.add('error', 'json_index_entry', 'Index entry has an invalid ID or agent.')
                     continue
-                if sid in seen:
-                    self.add('error', 'duplicate_index_id', 'The JSON index repeats a session ID.', session_id=sid)
+                profile = row.get('profile') or ''
+                if not isinstance(profile, str):
+                    self.add('error', 'json_index_entry', 'Index entry has an invalid profile.', session_id=sid)
                     continue
-                seen.add(sid)
+                identity = archive_key(agent, profile, sid)
+                if identity in seen:
+                    self.add('error', 'duplicate_index_identity', 'The JSON index repeats an archive identity.', session_id=sid)
+                    continue
+                seen.add(identity)
                 rows.append(row)
                 if agent not in self.agents:
                     continue
                 self.counts['indexed_sessions'] += 1
-                expected = f'{sid}.md'
-                if row.get('file') != expected:
-                    self.add('error', 'index_file_reference', 'Index filename differs from the canonical session filename.',
+                expected = row.get('file') or f'{sid}.md'
+                if not isinstance(expected, str) or not re.fullmatch(r'[\w-]+\.md', expected) or expected in seen_files:
+                    self.add('error', 'index_file_reference', 'Index filename is invalid or duplicated.',
                              agent=agent, session_id=sid)
+                    continue
+                seen_files.add(expected)
                 path = self.directory / expected
                 if self.skip_source_scan:
                     if not path.is_file():
@@ -125,8 +134,9 @@ class Doctor:
                              agent=agent, session_id=sid)
             # Filename sets use the whole index, including agents outside the
             # requested source scope, to avoid false orphan reports.
+            indexed_files = {row.get('file') or f"{row['id']}.md" for row in rows}
             for path in sorted(self.directory.glob('*.md')):
-                if path.name != 'SESSION_INDEX.md' and path.stem not in seen:
+                if path.name != 'SESSION_INDEX.md' and path.name not in indexed_files:
                     self.add('warning', 'unindexed_markdown', 'Markdown file has no JSON index entry.', path=str(path))
             md_index = self.directory / 'SESSION_INDEX.md'
             try:
@@ -136,11 +146,12 @@ class Doctor:
                 links = re.findall(r'^\|.*\| \[([^\]\n]+\.md)\]\([^\n]*\) \|$', text, re.MULTILINE)
                 counts = Counter(links)
                 for row in rows:
-                    if row['agent'] in self.agents and counts[f"{row['id']}.md"] != 1:
+                    filename = row.get('file') or f"{row['id']}.md"
+                    if row['agent'] in self.agents and counts[filename] != 1:
                         self.add('warning', 'markdown_index_entry', 'Markdown index must reference this session exactly once.',
                                  agent=row['agent'], session_id=row['id'])
                 for name in counts:
-                    if name[:-3] not in seen:
+                    if name not in indexed_files:
                         self.add('warning', 'markdown_index_orphan', 'Markdown index references a file absent from the JSON index.',
                                  path=name)
             except READ_ERRORS as error:
@@ -208,19 +219,20 @@ class Doctor:
                     self.counts['sources_without_messages'] += len(group)
                     continue
                 self.counts['source_sessions'] += 1
-                if session.id in found:
-                    self.add('error', 'duplicate_source_session_id',
-                             'The same session ID appears in more than one source home.',
+                identity = archive_key(agent, session.profile, session.id)
+                if identity in found:
+                    self.add('error', 'duplicate_source_identity',
+                             'The same archive identity appears in more than one source group.',
                              agent=agent, session_id=session.id)
-                found.add(session.id)
+                found.add(identity)
                 if not self.index_readable:
                     continue
-                row = by_key.get((agent, session.id))
+                row = by_key.get(identity)
                 if row is None:
                     self.add('warning', 'missing_export', 'Source session has no entry in this export directory.',
                              agent=agent, session_id=session.id)
                     continue
-                path = self.directory / f'{session.id}.md'
+                path = self.directory / (row.get('file') or f'{session.id}.md')
                 if path.is_file() and max(p.stat().st_mtime_ns for p in group) > path.stat().st_mtime_ns:
                     self.add('warning', 'stale_export', 'A source file is newer than its Markdown export.',
                              agent=agent, session_id=session.id, path=str(path))
@@ -230,8 +242,9 @@ class Doctor:
             except (*READ_ERRORS, ValueError, TypeError, AttributeError, KeyError, IndexError) as error:
                 self.add('error', 'source_parse_failed', 'Cannot inspect this source group with the current parser.',
                          agent=agent, path=str(group[0]), error_type=type(error).__name__)
-        for (row_agent, sid), row in by_key.items():
-            if row_agent == agent and sid not in found:
+        for identity, row in by_key.items():
+            sid = row['id']
+            if row['agent'] == agent and identity not in found:
                 self.add('warning', 'source_not_discovered', 'Indexed session was not found as a readable source session.',
                          agent=agent, session_id=sid)
         self.add('info', 'source_scan_complete', 'Source scan finished for this agent.', agent=agent)

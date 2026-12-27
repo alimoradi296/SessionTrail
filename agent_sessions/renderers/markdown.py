@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from agent_sessions.models import Session
+from agent_sessions.metrics import session_token_basis
 from agent_sessions.storage import directory_lock, atomic_write_text, validate_session_id
 
 
@@ -15,6 +16,8 @@ class MarkdownRenderer:
         lines = [f"# {session.title}", ""]
 
         lines.append(f"**Agent:** {session.agent.value}")
+        if session.profile:
+            lines.append(f"**Profile:** {session.profile}")
         lines.append(f"**Session ID:** `{session.id}`")
         if session.parent_id:
             relation = "Spawned by" if session.agent.value == "codex" else "Forked from"
@@ -33,12 +36,16 @@ class MarkdownRenderer:
         if session.duration_human != "unknown":
             lines.append(f"**Duration:** {session.duration_human}")
         lines.append(f"**Messages:** {session.user_message_count} user / {session.assistant_message_count} assistant")
+        token_basis = session_token_basis(session)
+        lines.append(f"**Token basis:** {token_basis}")
+        if session.compactions is not None:
+            lines.append(f"**Compactions:** {session.compactions} (source-recorded)")
 
         records = session.tool_record_counts
         lines.append(f"**Parsed tool records:** {records['calls']} calls ({records['calls_with_id']} with IDs) / "
                      f"{records['results']} results ({records['results_with_id']} with IDs)")
 
-        if session.usage.total_tokens > 0:
+        if token_basis != "unavailable":
             u = session.usage
             lines.append(f"**Tokens:** {u.input_tokens:,} in / {u.output_tokens:,} out (total: {u.total_tokens:,})")
             if u.cache_read_tokens:
@@ -97,7 +104,10 @@ class MarkdownRenderer:
     @classmethod
     def write(cls, session: Session, out_dir: Path) -> Path:
         validate_session_id(session.id)
-        path = out_dir / f"{session.id}.md"
+        from agent_sessions.renderers.json_index import JsonIndexRenderer
+        entries = JsonIndexRenderer.read_entries(out_dir / "sessions.json")
+        filename = JsonIndexRenderer.prepare_entry(session, entries)["file"]
+        path = out_dir / filename
         with directory_lock(out_dir):
             atomic_write_text(path, cls.render(session))
         return path

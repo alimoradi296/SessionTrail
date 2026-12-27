@@ -82,7 +82,18 @@ def validate_requirements(contract):
             raise ValueError('Invalid assistant review provenance or review gate flags.')
         normalize_projects(review['projects'])
         for sid, digest in review['source_snapshots'].items():
-            validate_session_id(sid)
+            try:
+                validate_session_id(sid)
+            except StorageError:
+                try:
+                    identity = json.loads(sid)
+                except (TypeError, ValueError):
+                    identity = None
+                if (not isinstance(identity, list) or len(identity) != 3
+                        or identity[0] not in ('claude', 'codex', 'cursor')
+                        or not isinstance(identity[1], str)):
+                    raise ValueError('Invalid assistant source identity.')
+                validate_session_id(identity[2])
             if (not isinstance(digest, str) or len(digest) != 64 or any(c not in '0123456789abcdef' for c in digest)):
                 raise ValueError('Invalid assistant source review snapshot.')
     requirements = contract.get('requirements')
@@ -155,8 +166,8 @@ def validate_requirements(contract):
 
 def _current_anchor(directory, anchor, rows, projects):
     """Resolve a complete anchor before accepting an operator link or review."""
-    row = rows.get(anchor['session_id'])
-    path = directory / f"{anchor['session_id']}.md"
+    row = JsonIndexRenderer.find_by_id(rows, anchor['session_id'])
+    path = directory / (row.get('file') or f"{anchor['session_id']}.md") if row else directory / f"{anchor['session_id']}.md"
     if (row is None or not project_matches(row, projects)
             or (anchor.get('agent') and row['agent'] != anchor['agent'])
             or not path.is_file() or path.is_symlink()):
@@ -251,10 +262,11 @@ def pin_requirement(directory: Path, output: Path, identifier: str, session_id: 
     if not identifier.strip() or type(section) is not int or section < 1:
         raise ValueError('Pin needs a nonempty id and positive section number.')
     rows = JsonIndexRenderer.read_entries(directory / 'sessions.json')
-    source = directory / f'{session_id}.md'
-    if session_id in rows and not project_matches(rows[session_id], projects):
+    row = JsonIndexRenderer.find_by_id(rows, session_id)
+    source = directory / (row.get('file') or f'{session_id}.md') if row else directory / f'{session_id}.md'
+    if row is not None and not project_matches(row, projects):
         raise ValueError('The source session is outside the declared project metadata scope.')
-    if session_id not in rows or not source.is_file() or source.is_symlink():
+    if row is None or not source.is_file() or source.is_symlink():
         raise ValueError('Pin needs an indexed regular transcript file.')
     if output.resolve() == source.resolve() or output.resolve().parent == directory.resolve():
         raise ValueError('Keep requirements in a separate private directory, outside the export archive.')
@@ -275,7 +287,7 @@ def pin_requirement(directory: Path, output: Path, identifier: str, session_id: 
         raise ValueError('The exact quote must occur in the selected source unit.')
     role = sections[section - 1][0]
     anchor = dict(id=identifier, session_id=session_id, section=section, quote=quote, source_sha256=_hash(raw),
-                  section_sha256=section_hash(role, text), role=role, agent=rows[session_id]['agent'],
+                  section_sha256=section_hash(role, text), role=role, agent=row['agent'],
                   anchor_method='complete_section_v1', unit=unit)
     if view == 'evidence':
         anchor.update(view='evidence', anchor_method='raw_message_v1')
@@ -318,12 +330,12 @@ def review_requirement(directory: Path, output: Path, identifier: str, candidate
         if anchor is None:
             raise ValueError('Requirement id was not found.')
         rows = JsonIndexRenderer.read_entries(directory / 'sessions.json')
-        row = rows.get(anchor['session_id'])
+        row = JsonIndexRenderer.find_by_id(rows, anchor['session_id'], agent=anchor.get('agent'))
         if row is not None and not project_matches(row, projects):
             raise ValueError('The requirement session is outside the declared project metadata scope.')
         if row is None or (anchor.get('agent') and anchor['agent'] != row['agent']):
             raise ValueError('The requirement source identity changed. Inspect it before recording a review.')
-        path = directory / f"{anchor['session_id']}.md"
+        path = directory / (row.get('file') or f"{anchor['session_id']}.md") if row else directory / f"{anchor['session_id']}.md"
         if not path.is_file() or path.is_symlink():
             raise ValueError('Requirement source is missing.')
         raw = path.read_bytes()
@@ -385,13 +397,14 @@ def compile_handoff(directory: Path, query: str, requirements_path: Path, *,
         item = dict(anchor, status='source_missing')
         requirements.append(item)
         sid = anchor['session_id']
-        path = directory / f'{sid}.md'
-        if sid in rows and not project_matches(rows[sid], projects):
+        row = JsonIndexRenderer.find_by_id(rows, sid)
+        path = directory / (row.get('file') or f'{sid}.md') if row else directory / f'{sid}.md'
+        if row is not None and not project_matches(row, projects):
             item['status'] = 'outside_project_scope'
             continue
-        if sid not in rows or not path.is_file() or path.is_symlink():
+        if row is None or not path.is_file() or path.is_symlink():
             continue
-        if anchor.get('agent') is not None and anchor['agent'] != rows[sid]['agent']:
+        if anchor.get('agent') is not None and anchor['agent'] != row['agent']:
             item['status'] = 'source_agent_changed'
             continue
         if sid not in snapshots:
@@ -409,7 +422,7 @@ def compile_handoff(directory: Path, query: str, requirements_path: Path, *,
             continue
         pinned.setdefault(sid, set()).add(index)
         if sid not in by_id:
-            by_id[sid] = ContextSource(rows[sid], path, sections,
+            by_id[sid] = ContextSource(row, path, sections,
                                       _rank_sections(sections, query.casefold()), {}, digest)
         else:
             # Reuse the same source snapshot for requirements and rendering.
@@ -577,7 +590,7 @@ def compile_handoff(directory: Path, query: str, requirements_path: Path, *,
                                                      for i in sorted(s.selected)]) for s in selected])
     if ((directory / 'sessions.json').read_bytes() != index_snapshot
             or any(_hash(source.path.read_bytes()) != source.source_sha256 for source in selected)
-            or any(_hash((directory / f'{sid}.md').read_bytes()) != digest
+            or any(_hash((directory / (rows[sid].get('file') or f"{rows[sid]['id']}.md")).read_bytes()) != digest
                    for sid, digest in scan_digests.items())):
         raise StorageError('A source changed during handoff compilation. Retry with settled exports.')
     if view == 'evidence':

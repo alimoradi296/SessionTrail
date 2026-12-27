@@ -293,26 +293,48 @@ def materialize_pin_suggestions(
 def _walk_ancestors(rows: dict[str, dict], session_id: str) -> list[tuple[str, int]]:
     chain = []
     seen = {session_id}
-    current = rows[session_id].get("parent_id")
+    row = rows[session_id]
+    current = row.get("parent_id")
     depth = -1
     while isinstance(current, str) and current:
-        if current in seen:
+        try:
+            parent = JsonIndexRenderer.find_by_id(
+                rows, current, agent=row.get('agent'),
+                profile=row.get('profile') if row.get('agent') == 'codex' else None,
+            )
+        except ValueError:
+            chain.append((current, depth))
             break
-        seen.add(current)
-        chain.append((current, depth))
-        if current not in rows:
+        if parent is None:
+            chain.append((current, depth))
             break
-        current = rows[current].get("parent_id")
+        parent_key = next(key for key, candidate in rows.items() if candidate is parent)
+        if parent_key in seen:
+            break
+        seen.add(parent_key)
+        chain.append((parent_key, depth))
+        row = parent
+        current = row.get("parent_id")
         depth -= 1
     return chain
 
 
 def _walk_descendants(rows: dict[str, dict], session_id: str) -> list[tuple[str, int]]:
     children: dict[str, list[str]] = {}
-    for sid, row in rows.items():
+    for key, row in rows.items():
         parent = row.get("parent_id")
-        if isinstance(parent, str) and parent:
-            children.setdefault(parent, []).append(sid)
+        if not isinstance(parent, str) or not parent:
+            continue
+        try:
+            parent_row = JsonIndexRenderer.find_by_id(
+                rows, parent, agent=row.get('agent'),
+                profile=row.get('profile') if row.get('agent') == 'codex' else None,
+            )
+        except ValueError:
+            continue
+        if parent_row is not None:
+            parent_key = next(parent_key for parent_key, candidate in rows.items() if candidate is parent_row)
+            children.setdefault(parent_key, []).append(key)
     found: list[tuple[str, int]] = []
     stack = [(child, 1) for child in sorted(children.get(session_id, []))]
     seen = {session_id}
@@ -331,6 +353,7 @@ def build_family_digest(
     directory: Path,
     session_id: str,
     *,
+    source_profile: str | None = None,
     max_quote_chars: int = DEFAULT_MAX_QUOTE_CHARS,
     max_signals: int = DEFAULT_MAX_SIGNALS,
     max_pin_suggestions: int = DEFAULT_MAX_PIN_SUGGESTIONS,
@@ -360,14 +383,16 @@ def build_family_digest(
     if not index_path.is_file():
         raise ValueError("Family digest needs an existing archive index.")
     rows = JsonIndexRenderer.read_entries(index_path)
-    if session_id not in rows:
+    focus_row = JsonIndexRenderer.find_by_id(rows, session_id, profile=source_profile)
+    if focus_row is None:
         raise ValueError(f"Session {session_id!r} is not in the archive index.")
+    focus_key = next(key for key, candidate in rows.items() if candidate is focus_row)
 
     ordered: list[tuple[str, str, int]] = []
-    for sid, depth in reversed(_walk_ancestors(rows, session_id)):
+    for sid, depth in reversed(_walk_ancestors(rows, focus_key)):
         ordered.append((sid, "ancestor", depth))
-    ordered.append((session_id, "focus", 0))
-    for sid, depth in _walk_descendants(rows, session_id):
+    ordered.append((focus_key, "focus", 0))
+    for sid, depth in _walk_descendants(rows, focus_key):
         ordered.append((sid, "descendant", depth))
 
     members = []
@@ -388,10 +413,19 @@ def build_family_digest(
                 transcript="missing_index",
             ))
             continue
+        sid = row['id']
         parent_id = row.get("parent_id") if isinstance(row.get("parent_id"), str) else None
-        if parent_id and parent_id not in rows and parent_id not in missing_parents:
-            missing_parents.append(parent_id)
-        source_path = directory / f"{sid}.md"
+        if parent_id:
+            try:
+                parent = JsonIndexRenderer.find_by_id(
+                    rows, parent_id, agent=row.get('agent'),
+                    profile=row.get('profile') if row.get('agent') == 'codex' else None,
+                )
+            except ValueError:
+                parent = None
+            if parent is None and parent_id not in missing_parents:
+                missing_parents.append(parent_id)
+        source_path = directory / (row.get('file') or f"{row['id']}.md")
         status, quotes = _member_quotes(source_path, max_quote_chars)
         try:
             sections = conversation_sections(source_path.read_text(encoding="utf-8")) if status == "available" else []

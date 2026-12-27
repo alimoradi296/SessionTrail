@@ -93,15 +93,17 @@ def scan_relationships(directory, projects=None):
     projects = normalize_projects(projects)
     warnings = []
     digests = {}
-    for sid, row in JsonIndexRenderer.read_entries(directory / 'sessions.json').items():
+    rows = JsonIndexRenderer.read_entries(directory / 'sessions.json')
+    for archive_key, row in rows.items():
         if not project_matches(row, projects):
             continue
-        path = directory / f'{sid}.md'
+        sid = row['id']
+        path = directory / (row.get('file') or f'{sid}.md')
         if not path.is_file() or path.is_symlink():
             warnings.append(dict(code='relationship_source_missing', session_id=sid))
             continue
         raw = path.read_bytes()
-        digests[sid] = hashlib.sha256(raw).hexdigest()
+        digests[archive_key] = hashlib.sha256(raw).hexdigest()
         for number, (role, text) in enumerate(conversation_sections(raw.decode('utf-8')), 1):
             sections.append((section_evidence(path, number, role, row['agent']), text))
     relations = find_relations(sections)

@@ -106,8 +106,9 @@ def filter_agents(rows: list[dict], agents: Optional[list[str]]) -> list[dict]:
     return [row for row in rows if row.get('agent') in allowed]
 
 
-def first_user_excerpt(directory: Path, session_id: str, *, limit: int = 240) -> str:
-    path = directory / f'{session_id}.md'
+def first_user_excerpt(directory: Path, session_id: str, *, filename: str | None = None,
+                       limit: int = 240) -> str:
+    path = directory / (filename or f'{session_id}.md')
     try:
         text = path.read_text(encoding='utf-8')
     except (OSError, UnicodeError):
@@ -187,7 +188,7 @@ def build_brief(
             agent=row.get('agent'),
             title=row.get('title') or sid,
             when=when.isoformat(),
-            excerpt=first_user_excerpt(directory, sid),
+            excerpt=first_user_excerpt(directory, sid, filename=row.get('file')),
             file=row.get('file') or f'{sid}.md',
         ))
     return dict(
@@ -223,7 +224,7 @@ def build_here_resume(
     ]
     for when, row in matched[:last]:
         sid = row['id']
-        excerpt = first_user_excerpt(directory, sid, limit=500)
+        excerpt = first_user_excerpt(directory, sid, filename=row.get('file'), limit=500)
         sessions.append(dict(
             id=sid,
             agent=row.get('agent'),

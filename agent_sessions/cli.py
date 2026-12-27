@@ -116,38 +116,30 @@ def export_session(session: Session, out_dir: Path, dry_run: bool = False,
         return
 
     validate_session_id(session.id)
-    md_path = out_dir / f"{session.id}.md"
     with directory_lock(out_dir, timeout=lock_timeout):
         # Validate both existing indexes and prepare every payload before
         # replacing any destination. JSON is the last commit marker.
         json_path = out_dir / "sessions.json"
         md_index_path = out_dir / "SESSION_INDEX.md"
-        _reject_codex_home_collision(session, json_path)
-        json_text = JsonIndexRenderer.render_update(session, json_path)
-        index_text = IndexRenderer.render_update(session, md_index_path)
+        entries = JsonIndexRenderer.read_entries(json_path)
+        if session.agent.value == "codex":
+            old = JsonIndexRenderer.find_entry(entries, session.id, agent="codex", profile=session.profile)
+            incoming = session.source_paths or ([session.source_path] if session.source_path else [])
+            if old and codex_home_conflict(incoming, old):
+                raise StorageError(f"Codex profile {session.profile!r} is already archived from another home")
+        entry = JsonIndexRenderer.prepare_entry(session, entries)
+        md_path = out_dir / entry["file"]
+        json_text = JsonIndexRenderer.render_update(session, json_path, entry=entry)
+        index_text = IndexRenderer.render_update(session, md_index_path, filename=entry["file"])
         atomic_write_many({md_path: MarkdownRenderer.render(session),
                            md_index_path: index_text, json_path: json_text})
     print(f"Exported → {md_path}")
 
 
-def _reject_codex_home_collision(session: Session, json_path: Path) -> None:
-    """Keep one archived Codex session ID tied to the home that first wrote it."""
-    if session.agent.value != "codex" or not json_path.exists():
-        return
-    previous = JsonIndexRenderer.read_entries(json_path).get(session.id)
-    if not previous or previous.get("agent") != "codex":
-        return
-    incoming_paths = session.source_paths or ([session.source_path] if session.source_path else [])
-    if codex_home_conflict(incoming_paths, previous):
-        raise StorageError(
-            f"Codex session {session.id} is already archived from another home"
-        )
-
-
-def load_source_session(agent: str, session_id: str) -> Optional[Session]:
+def load_source_session(agent: str, session_id: str, profile: str | None = None) -> Optional[Session]:
     parser_cls = PARSERS[agent]
     if agent == "codex":
-        return CodexParser.parse_many(CodexParser.find_session_files(session_id))
+        return CodexParser.parse_many(CodexParser.find_session_files(session_id, profile=profile))
     path = parser_cls.find_session_file(session_id)
     return parser_cls.parse(path) if path else None
 
@@ -212,7 +204,7 @@ def cmd_export(args: argparse.Namespace) -> None:
         print(f"Unknown agent: {args.agent}", file=sys.stderr)
         sys.exit(1)
 
-    session = load_source_session(args.agent, args.session_id)
+    session = load_source_session(args.agent, args.session_id, profile=getattr(args, "profile", None))
     if not session:
         print("Session not found or has no messages.", file=sys.stderr)
         sys.exit(1)
@@ -234,7 +226,6 @@ def cmd_bulk(args: argparse.Namespace) -> None:
         raise ValueError("--until must be after --since")
     coverage = []
     total = 0
-    exported_codex_ids: set[str] = set()
     for agent_name in agents:
         parser_cls = PARSERS[agent_name]
         if agent_name == "cursor":
@@ -273,13 +264,7 @@ def cmd_bulk(args: argparse.Namespace) -> None:
                 if ((since and session.date_str < since)
                         or (until and session.date_str >= until)):
                     status = "outside_period"
-                if status == "exported" and agent_name == "codex" and session.id in exported_codex_ids:
-                    raise ValueError(
-                        f"Codex session {session.id} appears in more than one configured home"
-                    )
                 if status == "exported":
-                    if agent_name == "codex":
-                        exported_codex_ids.add(session.id)
                     export_session(session, out_dir, dry_run=args.dry_run,
                                    lock_timeout=getattr(args, "lock_timeout", DEFAULT_LOCK_TIMEOUT))
                     total += 1
@@ -628,6 +613,7 @@ def cmd_family(args: argparse.Namespace) -> None:
     report = build_family_digest(
         directory,
         args.session_id,
+        source_profile=getattr(args, "source_profile", None),
         max_quote_chars=args.max_quote_chars,
         max_signals=args.max_signals,
         max_pin_suggestions=args.max_pin_suggestions,

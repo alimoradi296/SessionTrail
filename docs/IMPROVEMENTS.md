@@ -16,16 +16,19 @@ The items below are the next cuts that keep the tool small and correct.
 
 ## Next
 
-1. **Archive identity.** Exports are still keyed by session ID. Multi-home discovery now refuses a repeated ID instead of merging homes. If copied homes must both be archived, change the key to agent + profile + session ID in the same release as the index format bump.
-2. **Generic selectors.** `link --prd` is a product-shaped flag on a public archive CLI. Replace it with a generic label or recorded-text query. Do not add more workflow-specific selectors.
-3. **One metrics contract.** `stats`, `report`, and `dashboard` should keep sharing the same token-basis helper. Add the same labels to the Markdown export so a reader does not have to open `sessions.json`.
-4. **Compaction coverage.** Count compaction only when the source records it. Other agents stay `null` until their store has a stable event. Do not infer summarization from title text.
-5. **Source doctor per home.** Report each configured home separately: sessions directory, title index, and hook file. A present default home must not hide a missing extra home.
-6. **Parser fixtures.** Keep synthetic fixtures for last-snapshot tokens, unique compaction windows, and multi-home resume segments. Add a fixture when a real export shape breaks.
-7. **New agents.** Add an agent only when a stable local transcript store exists. The parser returns a `Session` with `token_basis` and optional `compactions`. Do not special-case one operator's tool list in defaults or docs.
-8. **Dashboard limits.** Cap or page the session table for large archives. Keep titles escaped. Do not add a local web server.
-9. **Public-surface check.** Scan untracked files too, or document that the check covers tracked and staged paths only. Keep ignoring generated dashboard files.
-10. **Surface freeze.** Leave experimental commands optional. Add a CLI command only after it has a stated archive use case and a synthetic test.
+1. **Generic selectors.** `link --prd` is a product-shaped flag on a public archive CLI. Replace it with a generic label or recorded-text query. Do not add more workflow-specific selectors.
+2. **Source doctor per home.** Report each configured home separately: sessions directory, title index, and hook file. A present default home must not hide a missing extra home.
+3. **Parser fixtures.** Keep synthetic fixtures for last-snapshot tokens, unique compaction windows, and multi-home resume segments. Add a fixture when a real export shape breaks.
+4. **New agents.** Add an agent only when a stable local transcript store exists. The parser returns a `Session` with `token_basis` and optional `compactions`. Do not special-case one operator's tool list in defaults or docs.
+5. **Dashboard limits.** Cap or page the session table for large archives. Keep titles escaped. Do not add a local web server.
+6. **Surface freeze.** Leave experimental commands optional. Add a CLI command only after it has a stated archive use case and a synthetic test.
+
+## Done in 0.6.0
+
+- **Archive identity.** Index v2 keys entries by agent, profile, and native session ID. Duplicate IDs from separate profiles or agents get separate transcript files. Index v1 remains readable and is upgraded on write.
+- **One metrics contract.** Token basis uses the shared helper and appears in both JSON and Markdown exports.
+- **Compaction coverage.** Compaction counts are `null` when the source has no recorded compaction events. The Codex parser counts recorded events; other agents remain unavailable.
+- **Public-surface check.** The script documents that it scans tracked and staged paths only.
 
 ## Do not
 

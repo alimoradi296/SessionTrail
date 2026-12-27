@@ -302,10 +302,10 @@ The default Codex source is `~/.codex`. To include another local Codex home, wri
 
 Save it as `~/.agent-sessions/config.json`, or set `AGENT_SESSIONS_CONFIG` to that file.
 Each listed home contributes its `sessions/` tree and `session_index.jsonl`.
-`profile` is a short label stored on the export. Resume files stay inside one home.
-The same session ID in two homes is an error: the archive is still keyed by session ID.
-Exports, Stop hooks, and reconcile refuse to replace an archived Codex session from a different home.
-The archived home is taken from the stored source path, so removing that home from the config does not allow another home to replace the session.
+`profile` is a short label stored on the export; labels must be unique across configured homes. Resume files stay inside one home.
+Session identity is the agent, configured profile, and native session ID. Two homes can archive the same native ID when they use distinct profiles. The JSON index records that identity and each transcript's filename; a collision keeps the first legacy filename and assigns the other transcript a stable suffix. Use `--profile` with `export codex <session-id>` when more than one home contains that ID.
+For example: `agent-sessions export codex <session-id> --profile personal`.
+Each profile remains tied to its source home. Exports, Stop hooks, and reconcile refuse to replace a profile's archived session from another home, including after the old home is removed from the config.
 After editing the config, run `agent-sessions install codex` so each home gets the hook.
 The Codex launcher stores the resolved config path used at install time, so the hook still finds those homes when `AGENT_SESSIONS_CONFIG` is unset.
 
@@ -327,6 +327,7 @@ Each file contains:
 - Title, agent, session ID, branch, model
 - Forked-from link (if rewind/branch)
 - Duration and token usage
+- Token basis (`summed_messages`, `last_snapshot`, `recorded`, or `unavailable`) and source-recorded compaction count when available
 - Session summary (from `away_summary` for Claude)
 - Full conversation transcript
 
@@ -351,6 +352,7 @@ One searchable line per session:
 ### sessions.json
 
 Machine-readable index with full metadata, token counts, and durations. Enables programmatic queries like "show me all sessions on branch X between date A and B".
+Version 2 stores `archive_key` and `file` for each entry. Version 1 archives remain readable and are written as version 2 on the next export or reconcile update.
 Rows also store `token_basis`, `profile`, and `compactions` when the parser can determine them.
 `token_basis` is `last_snapshot`, `summed_messages`, `recorded`, or `unavailable`.
 `compactions` is an integer when the source records compaction events, otherwise `null`.

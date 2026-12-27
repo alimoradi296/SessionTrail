@@ -75,7 +75,6 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
                 except (*SOURCE_ERRORS, StorageError) as error:
                     report['sources'].append(dict(agent=agent, source_paths=[str(path)], status='error',
                                                    error_type=type(error).__name__))
-            seen_ids: set[str] = set()
             for key, group in groups.items():
                 sid = key[1] if agent == 'codex' else key
                 row = dict(agent=agent, session_id=sid, source_paths=[str(p) for p in group])
@@ -104,28 +103,20 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
                     validate_session_id(session.id)
                     if session.id != sid:
                         raise ValueError('Parsed session ID differs from discovery')
-                    if agent == 'codex' and session.id in seen_ids:
-                        row.update(status='error', error_type='SessionIdCollision')
-                        continue
                 except (*SOURCE_ERRORS, StorageError) as error:
                     row.update(status='error', error_type=type(error).__name__)
                     continue
-                old = entries.get(sid)
-                if old and old['agent'] != agent:
-                    row.update(status='error', error_type='SessionIdCollision')
-                    continue
+                old = JsonIndexRenderer.find_entry(entries, sid, agent=agent, profile=session.profile)
                 if agent == 'codex' and codex_home_conflict(row['source_paths'], old):
                     row.update(status='error', error_type='SessionIdCollision')
                     continue
-                if agent == 'codex':
-                    seen_ids.add(session.id)
-                transcript = directory / f'{sid}.md'
+                expected = JsonIndexRenderer.prepare_entry(session, entries)
+                transcript = directory / expected['file']
                 text = MarkdownRenderer.render(session)
-                expected = JsonIndexRenderer.session_to_dict(session)
                 reasons = []
                 if old != expected:
                     reasons.append('metadata')
-                if md_entries.get(sid) != IndexRenderer.make_entry(session):
+                if md_entries.get(expected['file'][:-3]) != IndexRenderer.make_entry(session, expected['file']):
                     reasons.append('markdown_index')
                 try:
                     if transcript.read_text(encoding='utf-8') != text:
@@ -142,11 +133,13 @@ def reconcile(directory: Path, agents: list[str] | None = None, *, dry_run: bool
                 if not dry_run:
                     atomic_write_many({
                         transcript: text,
-                        index_path: IndexRenderer.render_update(session, index_path),
-                        json_path: JsonIndexRenderer.render_update(session, json_path),
+                        index_path: IndexRenderer.render_update(session, index_path, filename=expected['file']),
+                        json_path: JsonIndexRenderer.render_update(session, json_path, entry=expected),
                     })
-                entries[sid] = expected
-                md_entries[sid] = IndexRenderer.make_entry(session)
+                entries = {entry_key: value for entry_key, value in entries.items()
+                           if value.get('archive_key') != expected['archive_key']}
+                entries[expected['archive_key']] = expected
+                md_entries[expected['file'][:-3]] = IndexRenderer.make_entry(session, expected['file'])
         report['counts'] = {status: sum(r['status'] == status for r in report['sources'])
                             for status in ('exported', 'would_export', 'unchanged', 'empty', 'error')}
         report['exit_code'] = int(bool(report['counts']['error'] or any(
