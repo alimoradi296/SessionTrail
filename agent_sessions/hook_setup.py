@@ -202,6 +202,7 @@ def install_claude_hooks(output: Path | None = None, dry_run: bool = False) -> d
         script.parent.mkdir(parents=True, exist_ok=True)
         with directory_lock(base / 'hooks'):
             original, previous_script, config_text = prepare()
+            output.mkdir(mode=0o700, parents=True, exist_ok=True)
             changes = {}
             for path, before, after in ((script, previous_script, script_text),
                                         (config_path, original, config_text)):
@@ -258,6 +259,7 @@ def _install_hooks_at(agent: str, base: Path, output: Path | None = None, dry_ru
     else:
         with directory_lock(base):
             original, previous_script, config_text = prepare()
+            output.mkdir(mode=0o700, parents=True, exist_ok=True)
             changes = {}
             for path, before, after in ((script, previous_script, script_text),
                                         (config_path, original, config_text)):

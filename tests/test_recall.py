@@ -50,6 +50,22 @@ class RecallTests(unittest.TestCase):
         self.assertEqual(report['sessions'][0]['id'], self.session.id)
         self.assertTrue(report['sessions'][0]['excerpt'].startswith('Why does'))
 
+    def test_claude_is_included_in_daily_recall(self):
+        claude = Session(
+            id='claude-retry',
+            agent=Agent.CLAUDE,
+            title='Find the retry decision',
+            cwd=str(self.out / 'repo'),
+            started_at=datetime.now(timezone.utc),
+            messages=[Message(role='user', text='What retry limit did we choose?')],
+        )
+        MarkdownRenderer.write(claude, self.out)
+        JsonIndexRenderer.update(claude, self.out / 'sessions.json')
+        self.assertIn('claude', {s['agent'] for s in build_brief(self.out)['sessions']})
+        here = build_here_resume(self.out, self.out / 'repo')
+        self.assertIn('claude', {s['agent'] for s in here['sessions']})
+        self.assertIn('retry limit', here['paste_block'])
+
     def test_here_matches_cwd_and_slug(self):
         row = json.loads((self.out / 'sessions.json').read_text())['sessions']
         cursor_row = next(r for r in row if r['id'] == self.session.id)

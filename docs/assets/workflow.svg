@@ -12,8 +12,8 @@
   </defs>
   <rect width="1120" height="320" rx="18" fill="url(#bg)"/>
   <text x="48" y="48" fill="#e8ebe6" font-family="ui-sans-serif, system-ui, sans-serif" font-size="22" font-weight="700">agent-sessions</text>
-  <text x="48" y="76" fill="#9aa7a3" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14">Local-first continuation for Claude Code · Codex · Cursor</text>
-  <text x="860" y="48" fill="#c4b59a" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" text-anchor="end">no upload · stdlib only</text>
+  <text x="48" y="76" fill="#9aa7a3" font-family="ui-sans-serif, system-ui, sans-serif" font-size="14">Local-first continuation for Claude Code Â· Codex Â· Cursor</text>
+  <text x="860" y="48" fill="#c4b59a" font-family="ui-sans-serif, system-ui, sans-serif" font-size="13" text-anchor="end">no upload Â· stdlib only</text>
 
   <!-- boxes -->
   <g font-family="ui-sans-serif, system-ui, sans-serif">

@@ -71,6 +71,10 @@ class Doctor:
                 self.add('error', 'export_directory_missing', 'Export directory is missing or is not a directory.',
                          path=str(self.directory))
                 return rows
+            if not index.exists() and not index.is_symlink() and not any(self.directory.glob('*.md')):
+                self.add('info', 'archive_empty', 'No sessions archived yet. Run reconcile or finish a hooked session.',
+                         path=str(self.directory))
+                return rows
             data = self.read_json(index, 'json_index_unreadable')
             if data is UNREADABLE:
                 return rows

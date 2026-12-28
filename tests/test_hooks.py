@@ -340,7 +340,7 @@ class HookTests(unittest.TestCase):
                 self.assertEqual(process.returncode, 1)
                 self.assertEqual(process.stdout, '')
                 self.assertNotIn('Traceback', process.stderr)
-        self.assertFalse(self.out.exists())
+        self.assertEqual(list(self.out.iterdir()), [])
 
     def test_cursor_id_precedence_null_hint_and_default_private_output(self):
         self.transcript('cursor')

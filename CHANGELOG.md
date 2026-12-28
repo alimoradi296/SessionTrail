@@ -1,8 +1,15 @@
 # Changelog
 
-All notable releases of **agent-sessions** (formerly claude-session-exporter).
+All notable releases of **SessionTrail** (formerly agent-sessions and claude-session-exporter).
 
 ## [Unreleased]
+
+## [0.7.0] - 2026-12-28
+
+- Renamed the distribution and added the `sessiontrail` command. Existing `agent-sessions` scripts, hooks, and archive paths remain compatible.
+- Added a synthetic `demo` and `search --sync` for first-time imports without hooks.
+- Added Claude Code to `brief` and `resume --here`.
+- After hook installation, diagnostics explain when an archive is waiting for its first export.
 
 ## [0.6.0] - 2026-12-28
 

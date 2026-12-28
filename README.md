@@ -1,127 +1,50 @@
-# agent-sessions
+# SessionTrail
 
-<p align="center">
-  <strong>Local transcript archive for Claude Code, Codex, and Cursor (generation v4).</strong><br/>
-  Stdlib-only Python. Export to private Markdown + <code>sessions.json</code>, search offline, optional family/handoff workflows.
-</p>
+**Find the decision you made in a Claude Code, Codex, or Cursor chat.**
 
-<p align="center">
-  <img src="docs/assets/workflow.svg" alt="Export, search, optional family handoff" width="560" />
-</p>
+You remember fixing duplicate invoices last week. You switched agents, and the fix is buried in an old chat. SessionTrail searches all three histories from one terminal and points you to the original passage in a local Markdown archive.
 
-<p align="center">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b3d2e" alt="MIT license" /></a>
-  <a href="https://www.python.org/downloads/"><img src="https://img.shields.io/badge/python-3.10%2B-1f6f5a" alt="Python 3.10+" /></a>
-  <a href="docs/privacy.md"><img src="https://img.shields.io/badge/privacy-local--first-c4b59a" alt="Local-first privacy" /></a>
-</p>
+![SessionTrail finds the invoice retry decision in synthetic Claude Code history](docs/assets/search-demo.gif)
 
-Formerly `claude-session-exporter`. Package version **0.6.0** — generation v4 archive with recall, configurable Codex homes, and a local dashboard (`agent_sessions._version`).
+[Static preview](docs/assets/search-preview.png)
 
-**Stability:** `export`, `bulk`, `install`, `hook`, `search`, `index`, `stats`, `doctor`, `reconcile`, **`brief`**, and **`resume --here`** are the supported archive surface. `family`, `topic`, `handoff`, `restore`, `distill`, and related commands are optional/experimental for local workflows.
+## Try it in one command
 
-This is a **solo-developer utility**, not a hosted product. Transcripts stay on your machine. Never commit real exports.
-
-## What you get
-
-| Layer | Commands | Purpose |
-|--------|-----------|---------|
-| **Archive** | `install`, `export`, `bulk`, `reconcile`, `doctor` | Auto-export on session end; keep indexes consistent |
-| **Recall** | `brief`, `resume --here`, `search`, `index`, `stats` | Daily summary and per-project context without session IDs |
-| **Continuation** | `family`, `topic`, `resume`, `handoff` | Fork/spawn digests and cited handoffs (optional) |
-| **Recovery** | `restore` | Rebuild captured file bodies from tool evidence (optional) |
-| **Extras** | `dashboard`, `distill`, `link`, `report`, `to-obsidian`, `context` | Local archive views and extraction; no cloud |
-
-Full command reference: **[docs/guide.md](docs/guide.md)**.
-
-## Daily workflow (real machine)
+With [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.10 or later:
 
 ```bash
-python -m venv .venv && source .venv/bin/activate
-python -m pip install -e .
-
-# Private export directory — keep outside any git repo you push
-export AS_EXPORTS="$HOME/.agent-sessions/exports"
-
-agent-sessions install cursor    # and/or: install codex | install claude
-agent-sessions doctor -d "$AS_EXPORTS" --skip-sources
-agent-sessions reconcile -o "$AS_EXPORTS"
-agent-sessions brief -d "$AS_EXPORTS"
-agent-sessions resume --here -d "$AS_EXPORTS"
-agent-sessions search "your query" -d "$AS_EXPORTS"
+uvx --from https://github.com/alimoradi296/agent-sessions/releases/download/v0.7.0/sessiontrail-0.7.0-py3-none-any.whl sessiontrail demo
 ```
 
-Hooks default to `~/.agent-sessions/exports/`. Override with `install … --output /path/to/private-exports/`.
+The demo uses invented transcripts in a temporary directory. It leaves your agent history and settings alone.
 
-**Before every `git push`:**
+## Search your own history
 
 ```bash
-python3 scripts/check_public_surface.py
+uv tool install https://github.com/alimoradi296/agent-sessions/releases/download/v0.7.0/sessiontrail-0.7.0-py3-none-any.whl
+sessiontrail search "retry limit" --sync
 ```
 
-See [docs/privacy.md](docs/privacy.md) for what must never land in Git.
+Replace `retry limit` with a phrase you remember. `--sync` imports the transcripts currently available on this machine into `~/.agent-sessions/exports/` before searching. On a large history, the first import can take a while. Later searches can skip `--sync` to search the existing archive. SessionTrail runs locally and needs no account or API key. Archive files can contain code and secrets, so keep them private.
 
-## Try it without your history (synthetic)
+- Add `--role assistant` to look for an answer or `--project "$PWD"` to search the current project.
+- Run `sessiontrail brief` for a summary of recent chats.
+- Run `sessiontrail resume --here --paste` from your project to prepare a short context block for a new chat.
+- Run `sessiontrail install claude` to turn on automatic exports. Substitute `codex` or `cursor` for the other agents. Preview changes with `--dry-run`. Hooks are optional.
 
-```bash
-python examples/demo.py
-agent-sessions search "retry" -d demo-output
-python examples/family_digest_demo.py --output-dir /tmp/as-family-demo
-agent-sessions family synthetic-family-child -d /tmp/as-family-demo/exports
-```
+## Browse the archive
 
-## Supported agents
+Run `sessiontrail dashboard` and open the HTML file it prints. The dashboard summarizes recorded activity and token usage across agents. This example uses synthetic data.
 
-| Agent | Source | Hook | Tokens in export |
-|--------|--------|------|------------------|
-| Claude Code | `~/.claude/projects/<slug>/*.jsonl` | Stop | Yes |
-| Codex | `~/.codex/sessions/…/*.jsonl` (extra homes via private config) | Stop | Yes, when the source recorded usage |
-| Cursor | `~/.cursor/projects/…/agent-transcripts/` | `hooks.json` | No (format limitation) |
+![Local dashboard showing activity across Claude Code, Codex and Cursor](docs/assets/dashboard-preview.png)
 
-## Architecture
+## Learn more
 
-```text
-JSONL (per agent)  →  parser  →  Session  →  markdown + SESSION_INDEX + sessions.json
-```
+- [Command reference](docs/guide.md) and [hook configuration](docs/hooks.md)
+- [Privacy and storage](docs/privacy.md)
+- [Recover a captured Codex file](docs/captured-file-restoration.md) with a synthetic walkthrough. Recovery depends on the operations recorded in the source transcript.
+- [Changelog](CHANGELOG.md) and [contributor checklist](MAINTAINER.md)
 
-One parser file per agent (`agent_sessions/parsers/`). Renderers are shared. Adding an agent means implementing `parse_*` → `Session`.
+SessionTrail was previously called `agent-sessions` and `claude-session-exporter`. Version 0.7.0 keeps the `agent-sessions` command, archive paths and hook launchers for existing users. The PyPI project called `agent-sessions` belongs to a different tool.
 
-Optional analysis (family, handoff, distill, …) lives under `agent_sessions/analysis/` and reads **exported** archives only.
-
-## Documentation
-
-| Doc | Topic |
-|-----|--------|
-| [docs/guide.md](docs/guide.md) | All CLI flags and behaviors |
-| [docs/privacy.md](docs/privacy.md) | What stays local; push checklist |
-| [docs/family-digest.md](docs/family-digest.md) | Fork/spawn continuation |
-| [docs/workspace.md](docs/workspace.md) | Saved topics and `resume` |
-| [docs/continuity.md](docs/continuity.md) | Handoff gates and audits |
-| [docs/handoff.md](docs/handoff.md) | Evidence rules |
-| [docs/EXPERIMENTAL.md](docs/EXPERIMENTAL.md) | Optional / heuristic commands |
-| [docs/V4.md](docs/V4.md) · [docs/VERSIONING.md](docs/VERSIONING.md) | Generation v4 and semver |
-| [docs/captured-file-restoration.md](docs/captured-file-restoration.md) | `restore` |
-| [docs/reconciliation.md](docs/reconciliation.md) | Scheduled reconcile |
-| [MAINTAINER.md](MAINTAINER.md) | Solo maintainer playbook |
-| [roadmap.md](roadmap.md) | What we work on next |
-
-## Project layout
-
-```text
-agent_sessions/   Package + CLI
-  parsers/        claude, codex, cursor
-  renderers/      markdown, indexes
-  analysis/       Family, handoff, search cache, restore, …
-docs/             Operator guides
-examples/         demo.py, family_digest_demo.py, continuity_demo.py
-scripts/          check_public_surface.py
-tests/            unittest suite (synthetic data only)
-```
-
-## Development
-
-```bash
-python3 -m unittest discover -s tests -q
-python3 scripts/check_public_surface.py
-```
-
-Do not add real `.jsonl`, exports, `SESSION_INDEX.md`, or `sessions.json` to the tree. Tests use temporary directories.
+To develop from a checkout, run `python -m pip install -e .` inside a virtual environment. Run `python -m unittest discover -s tests -q` and `python3 scripts/check_public_surface.py` before contributing.

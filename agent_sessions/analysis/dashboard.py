@@ -211,7 +211,7 @@ def render_dashboard(summary: dict, *, since: str | None, until: str | None) -> 
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Agent sessions dashboard</title>
+<title>SessionTrail dashboard</title>
 <style>
 body {{ margin: 0; font: 15px/1.45 system-ui, sans-serif; color: #1c1814; background: #f4f1ea; }}
 main {{ max-width: 1100px; margin: 0 auto; padding: 28px 20px 64px; }}
@@ -230,7 +230,7 @@ td.num, th.num {{ text-align: right; font-variant-numeric: tabular-nums; }}
 </head>
 <body>
 <main>
-<h1>Agent sessions</h1>
+<h1>SessionTrail</h1>
 <p class="note">Local archive view for {escape(window)}. This file can contain private titles. Keep it outside Git.</p>
 <div class="kpis">
   <div class="kpi"><span>Sessions</span><b>{summary['sessions']}</b></div>

@@ -240,7 +240,7 @@ This workflow runs no quoted commands and does not grant authorization to histor
 
 See [the guide](continuity.md) for limits, failure statuses, and the synthetic demonstration.
 
-### Daily recall (Cursor / Codex)
+### Daily recall
 
 ```bash
 agent-sessions brief -d ~/.agent-sessions/exports
@@ -252,7 +252,7 @@ agent-sessions resume --here --paste -d ~/.agent-sessions/exports
 ```
 
 `brief` lists sessions active within the last N hours (default 24), with the first user message excerpt and suggested `search` queries.
-It defaults to **cursor** and **codex** only.
+Both commands include Claude Code, Codex, and Cursor by default. Use `--agent` to narrow the results.
 
 `resume --here` matches exports whose recorded `cwd` or Cursor `project_slug` fit the current directory (or `--cwd`).
 Use `--paste` for a short markdown block to drop into a new agent chat.

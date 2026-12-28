@@ -3,9 +3,9 @@ requires = ["setuptools>=68.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agent-sessions"
+name = "sessiontrail"
 dynamic = ["version"]
-description = "Generation v4: local-first CLI to export Claude Code, Codex, and Cursor sessions to private Markdown and sessions.json, with offline search and optional handoffs."
+description = "Find past decisions in Claude Code, Codex, and Cursor history. Search a private local Markdown archive."
 keywords = [
   "claude-code",
   "codex",
@@ -30,6 +30,7 @@ Issues = "https://github.com/alimoradi296/agent-sessions/issues"
 Roadmap = "https://github.com/alimoradi296/agent-sessions/blob/main/roadmap.md"
 
 [project.scripts]
+sessiontrail = "agent_sessions.cli:main"
 agent-sessions = "agent_sessions.cli:main"
 
 [tool.setuptools.dynamic]

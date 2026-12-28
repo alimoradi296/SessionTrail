@@ -20,7 +20,7 @@ Commands:
   restore      Recover captured file bytes into a new private directory
   family       Build a cited lineage digest from exported parent_id links
   doctor       Inspect sources, exports, indexes, and hooks without changes
-  brief        Summarize recent Cursor/Codex sessions in the archive
+  brief        Summarize recent coding-agent sessions in the archive
   install      Install the Stop hook for an agent
 """
 
@@ -32,6 +32,7 @@ import io
 import json
 import shlex
 import sys
+import tempfile
 from pathlib import Path
 from typing import Optional
 
@@ -75,7 +76,7 @@ from agent_sessions.workspace import (
     default_workspace, initialize_workspace, load_workspace, add_topic, set_topic, get_topic, resume_topic,
     topic_history_directory,
 )
-from agent_sessions.models import Session
+from agent_sessions.models import Agent, Message, Session
 from agent_sessions.hook_setup import install_claude_hooks, install_hooks
 from agent_sessions.parsers import PARSERS
 from agent_sessions.parsers.codex import CodexParser
@@ -300,10 +301,41 @@ def cmd_bulk(args: argparse.Namespace) -> None:
 
 def cmd_search(args: argparse.Namespace) -> None:
     directory = Path(args.directory).expanduser() if args.directory else Path.home() / ".agent-sessions" / "exports"
+    if getattr(args, "sync", False):
+        report = reconcile(directory, [args.agent] if args.agent else None)
+        if report['exit_code']:
+            raise StorageError('Some sources could not be imported. Run reconcile --json for details.')
+        if not (directory / 'sessions.json').is_file():
+            raise StorageError('No exportable sessions found. Open a conversation in Claude Code, Codex, or Cursor and try again.')
+    elif not (directory / 'sessions.json').is_file():
+        raise StorageError('No session archive found. Add --sync to import your local history, or run the demo.')
     report = search_archive(directory, args.query, match=args.match, limit=args.limit,
                             agent=args.agent, projects=getattr(args, 'projects', None), since=args.since,
                             until=args.until, role=args.role, view=args.view)
     print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else render_search(report))
+
+
+def cmd_demo(_args: argparse.Namespace) -> None:
+    with tempfile.TemporaryDirectory(prefix="sessiontrail-demo-") as tmp:
+        directory = Path(tmp)
+        session = Session(
+            id="retry-demo",
+            agent=Agent.CLAUDE,
+            title="Stop duplicate invoice deliveries",
+            cwd="/example/billing",
+            messages=[
+                Message(role="user", text="What did we decide about invoice retries?"),
+                Message(role="assistant", text="Retry at most three times. Reuse the same idempotency key on each attempt to avoid duplicate invoices."),
+            ],
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            export_session(session, directory)
+        answer = search_archive(directory, "idempotency key", role="assistant", limit=1)
+        print('Synthetic history · Claude Code · billing')
+        print('$ sessiontrail search "idempotency key" --role assistant')
+        print()
+        print(answer['hits'][0]['quote'])
+        print('Source: Stop duplicate invoice deliveries · retry-demo.md')
 
 
 def cmd_index(args: argparse.Namespace) -> None:
@@ -853,7 +885,7 @@ def render_here(report: dict) -> None:
     print()
     print("Open transcript:")
     for row in report["sessions"]:
-        print(f"  less {report['directory']}/{row['id']}.md")
+        print(f"  less {shlex.quote(str(Path(report['directory']) / row['file']))}")
 
 
 def cmd_brief(args: argparse.Namespace) -> None:
@@ -1103,7 +1135,7 @@ def main() -> None:
         parser.error("--until must be after --since")
 
     commands = {
-        "init": cmd_init, "topic": cmd_topic, "resume": cmd_resume, "brief": cmd_brief,
+        "demo": cmd_demo, "init": cmd_init, "topic": cmd_topic, "resume": cmd_resume, "brief": cmd_brief,
         "skill": lambda args: print(continuation_skill(), end=''),
         "hook": cmd_hook, "export": cmd_export, "bulk": cmd_bulk,
         "search": cmd_search, "index": cmd_index, "stats": cmd_stats, "distill": cmd_distill,

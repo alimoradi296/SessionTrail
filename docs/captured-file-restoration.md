@@ -76,3 +76,38 @@ exact-base updates, deletion tombstones,
 missing and ambiguous update bases, variables, conflicting bodies, absolute root filtering, relative traversal,
 existing-output refusal, labels, permissions, and the CLI JSON path.
 Public fixtures contain no developer archive data.
+
+## Try recovery with a synthetic Codex transcript
+
+This example simulates a Codex session that added `retry.py` to a directory that no longer exists. It uses a temporary directory and creates its own transcript.
+
+```bash
+demo_dir="$(mktemp -d)"
+python3 - "$demo_dir" <<'PY'
+import json
+import sys
+from pathlib import Path
+
+demo_dir = Path(sys.argv[1])
+target = demo_dir / "deleted-billing" / "retry.py"
+patch = f"*** Begin Patch\n*** Add File: {target}\n+MAX_RETRIES = 3\n*** End Patch"
+events = [
+    {"type": "session_meta", "payload": {"id": "sample-retry"}},
+    {"type": "response_item", "payload": {
+        "type": "custom_tool_call", "name": "apply_patch", "call_id": "1", "input": patch,
+    }},
+    {"type": "response_item", "payload": {
+        "type": "custom_tool_call_output", "call_id": "1", "output": "Success", "is_error": False,
+    }},
+]
+(demo_dir / "sample-retry.jsonl").write_text(
+    "".join(json.dumps(event) + "\n" for event in events), encoding="utf-8"
+)
+PY
+sessiontrail restore "$demo_dir/sample-retry.jsonl" \
+  --source-root "$demo_dir/deleted-billing" \
+  --output "$demo_dir/recovered"
+cat "$demo_dir/recovered/retry.py"
+```
+
+The recovered file contains `MAX_RETRIES = 3`. It lives in the new output directory. The transcript records a successful patch, while the tool reports `latest state verified: no` because subsequent edits may be missing from the source.

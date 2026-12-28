@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import argparse
+from pathlib import Path
+import sys
 
 from agent_sessions import __version__
 from agent_sessions.analysis.context import DEFAULT_MAX_CHARS
@@ -18,8 +20,8 @@ from agent_sessions.storage import DEFAULT_LOCK_TIMEOUT
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="agent-sessions",
-        description="Universal AI agent session exporter",
+        prog="sessiontrail" if Path(sys.argv[0]).stem == "sessiontrail" else "agent-sessions",
+        description="Search and archive local Claude Code, Codex, and Cursor conversations.",
     )
     parser.add_argument(
         "--version",
@@ -27,6 +29,8 @@ def build_parser() -> argparse.ArgumentParser:
         version=f"%(prog)s {__version__}",
     )
     sub = parser.add_subparsers(dest="command")
+
+    sub.add_parser("demo", help="Try a search with synthetic history")
 
     p_init = sub.add_parser("init", help="Create private workspace state outside Git checkouts")
     p_init.add_argument("--archive", required=True, help="Explicit local export archive")
@@ -118,7 +122,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Recall recent project sessions (--here) or rebuild a saved topic handoff",
     )
     p_resume.add_argument("name", nargs="?", help="Saved topic name (omit with --here)")
-    p_resume.add_argument("--here", action="store_true", help="Show recent Cursor/Codex sessions for this project directory")
+    p_resume.add_argument("--here", action="store_true", help="Show recent Claude Code, Codex, and Cursor sessions for this project directory")
     p_resume.add_argument("--last", type=positive_int, default=3, help="With --here, how many sessions to include (default: 3)")
     p_resume.add_argument("--cwd", help="Project directory for --here (default: current working directory)")
     p_resume.add_argument("-d", "--directory", help="Export archive (default: ~/.agent-sessions/exports)")
@@ -128,14 +132,14 @@ def build_parser() -> argparse.ArgumentParser:
         "--agent",
         dest="agents",
         action="append",
-        choices=("cursor", "codex"),
-        help="With --here, filter agents (repeatable; default: cursor and codex)",
+        choices=list(PARSERS),
+        help="With --here, filter agents (repeatable; default: all three agents)",
     )
     resume_format = p_resume.add_mutually_exclusive_group()
     resume_format.add_argument("--json", action="store_true")
     resume_format.add_argument("--print", dest="print_context", action="store_true", help="Print handoff text only when all readiness gates pass")
 
-    p_brief = sub.add_parser("brief", help="Summarize recent Cursor/Codex sessions in the export archive")
+    p_brief = sub.add_parser("brief", help="Summarize recent Claude Code, Codex, and Cursor sessions in the export archive")
     p_brief.add_argument("-d", "--directory", help="Export archive (default: ~/.agent-sessions/exports)")
     p_brief.add_argument("--hours", type=positive_int, default=24, help="Include sessions active within this many hours (default: 24)")
     p_brief.add_argument("--limit", type=positive_int, default=20, help="Maximum sessions listed (default: 20)")
@@ -143,8 +147,8 @@ def build_parser() -> argparse.ArgumentParser:
         "--agent",
         dest="agents",
         action="append",
-        choices=("cursor", "codex"),
-        help="Filter agents (repeatable; default: cursor and codex)",
+        choices=list(PARSERS),
+        help="Filter agents (repeatable; default: all three agents)",
     )
     p_brief.add_argument("--json", action="store_true")
 
@@ -180,6 +184,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_search = sub.add_parser("search", help="Search exported sessions")
     p_search.add_argument("query", help="Words to find in conversation passages (no regex or query operators)")
     p_search.add_argument("-d", "--directory", help="Directory to search in")
+    p_search.add_argument("--sync", action="store_true",
+                          help="Import local history before searching. Uses the selected agent, if any.")
     p_search.add_argument("--match", choices=("all", "any", "phrase"), default="all")
     p_search.add_argument("--limit", type=positive_int, default=10, help="Maximum passages (1–100)")
     p_search.add_argument("--agent", choices=list(PARSERS))

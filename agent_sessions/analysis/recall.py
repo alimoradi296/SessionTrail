@@ -7,7 +7,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 
-DEFAULT_AGENTS = ('cursor', 'codex')
+DEFAULT_AGENTS = ('claude', 'codex', 'cursor')
 _STOPWORDS = frozenset(
     'a an and are as at be but by for from has have i in is it its my of on or that the '
     'this to was we with you your'.split()
@@ -74,6 +74,8 @@ def session_matches_here(row: dict, cwd: Path) -> bool:
                     or resolved == row_cwd.rstrip('/')):
         return True
     slug = row.get('project_slug') or ''
+    if row.get('agent') == 'claude':
+        return not row_cwd and bool(slug) and slug == cursor_slug_guess(cwd)
     if not slug:
         return False
     for value in project_selectors(cwd):
@@ -232,11 +234,12 @@ def build_here_resume(
             when=when.isoformat() if when.year > 1971 else None,
             cwd=row.get('cwd') or '',
             project_slug=row.get('project_slug') or '',
+            file=row.get('file') or f'{sid}.md',
             excerpt=excerpt,
         ))
         paste_lines.append(f"- **{row.get('title') or sid}** (`{sid}`)")
         if excerpt:
-            paste_lines.append(f"  Last ask: {excerpt}")
+            paste_lines.append(f"  First ask: {excerpt}")
         paste_lines.append('')
     return dict(
         version=1,
