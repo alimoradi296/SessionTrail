@@ -13,7 +13,7 @@ You remember fixing duplicate invoices last week. You switched agents, and the f
 With [uv](https://docs.astral.sh/uv/getting-started/installation/) and Python 3.10 or later:
 
 ```bash
-uvx --from https://github.com/alimoradi296/agent-sessions/releases/download/v0.7.0/sessiontrail-0.7.0-py3-none-any.whl sessiontrail demo
+uvx --from git+https://github.com/alimoradi296/agent-sessions.git sessiontrail demo
 ```
 
 The demo uses invented transcripts in a temporary directory. It leaves your agent history and settings alone.
@@ -21,7 +21,7 @@ The demo uses invented transcripts in a temporary directory. It leaves your agen
 ## Search your own history
 
 ```bash
-uv tool install https://github.com/alimoradi296/agent-sessions/releases/download/v0.7.0/sessiontrail-0.7.0-py3-none-any.whl
+uv tool install git+https://github.com/alimoradi296/agent-sessions.git
 sessiontrail search "retry limit" --sync
 ```
 
